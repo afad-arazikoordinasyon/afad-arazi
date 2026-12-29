@@ -67,6 +67,26 @@
       box-shadow: 0 20px 40px rgba(0,0,0,0.45);
     }
 
+    .afad-brand {
+      display: flex;
+      justify-content: center;
+      margin: 0 0 10px 0;
+    }
+
+    .afad-brand-badge {
+      display: inline-block;
+      background: #003B71;
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      padding: 6px 20px;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      line-height: 1.1;
+      box-shadow: 0 4px 12px rgba(0, 59, 113, 0.45);
+    }
+
     .login-title {
       margin: 0 0 18px 0;
       font-size: 18px;
@@ -628,7 +648,8 @@
 <!-- LOGIN SCREEN -->
 <div id="loginScreen">
   <div class="login-card">
-    <h1 class="login-title">AFAD Arazi Koordinasyon Sistemi</h1>
+    <div class="afad-brand"><span class="afad-brand-badge">AFAD</span></div>
+    <h1 class="login-title">Arazi Koordinasyon Sistemi</h1>
 
     <div id="loginError" class="error-msg"></div>
 
@@ -664,7 +685,7 @@
     <div id="adminForm" style="display:none;">
       <div class="field">
         <label for="adminPinInput">Yönetici Şifresi</label>
-        <input type="password" id="adminPinInput" class="input" placeholder="Varsayılan: 1234" inputmode="numeric" />
+        <input type="password" id="adminPinInput" class="input" placeholder="Yönetici şifresini girin" inputmode="numeric" />
       </div>
       <button type="button" class="btn btn-block" id="btnAdminLogin">Yönetici Olarak Giriş Yap</button>
     </div>
@@ -1902,6 +1923,14 @@
               <button type="button" class="btn btn-secondary btn-block" id="btnExportGeoJson">Operasyon Verisini İndir (JSON)</button>
             </div>
           </div>
+          <div class="section-box">
+            <div class="section-title">Yönetici Şifresini Değiştir</div>
+            <div class="field">
+              <label for="newAdminPinInput">Yeni Şifre (En az 4 karakter)</label>
+              <input type="password" id="newAdminPinInput" class="input" placeholder="Yeni yönetici şifresi" inputmode="numeric" />
+            </div>
+            <button type="button" class="btn btn-secondary btn-block" id="btnSaveNewPin">Şifreyi Güncelle</button>
+          </div>
         `}
       `;
 
@@ -1910,6 +1939,16 @@
 
       const expBtn = document.getElementById("btnExportGeoJson");
       if (expBtn) expBtn.addEventListener("click", exportOperationJson);
+
+      const pinBtn = document.getElementById("btnSaveNewPin");
+      if (pinBtn) pinBtn.addEventListener("click", async () => {
+        const newPin = document.getElementById("newAdminPinInput").value.trim();
+        if (newPin.length < 4) return showToast("Şifre en az 4 karakter olmalıdır.");
+        await safeWrite(state.opId, "settings", "config", { adminPin: newPin, updatedAt: Date.now() });
+        state.adminPin = newPin;
+        document.getElementById("newAdminPinInput").value = "";
+        showToast("Yönetici şifresi güncellendi.");
+      });
 
       body.querySelectorAll("[data-focus-sector]").forEach((btn) => {
         btn.addEventListener("click", () => focusSector(btn.dataset.focusSector));
