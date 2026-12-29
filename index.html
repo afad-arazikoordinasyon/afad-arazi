@@ -2151,17 +2151,7 @@
       if (ic) ic.className = 'fa-solid fa-sun text-muted';
       if (tx) tx.textContent = 'Ekranı Açık Tut';
     }
-
-    function simulateStaleTeam() {
-      if (state.teams.length > 0) {
-        state.teams[0].lastSeen = Date.now() - 12 * 60000;
-        saveState();
-        renderTeamsList();
-        showToast(`${state.teams[0].name} için 12 dk sinyal kesintisi simüle edildi.`);
-      }
-    }
-
-    // =========================================================================
+// =========================================================================
     // 11. HARİTA VE PANEL ÇİZİMLERİ (KATMAN BAZLI)
     // =========================================================================
     function getVisibleSectors() {
@@ -2591,66 +2581,76 @@
 
     let unsubs = [];
     let currentOpId = 'AFAD-OP-01';
+    let lastCloudErrorAt = 0;
+
+    function notifyCloudIssue(msg) {
+      const now = Date.now();
+      if (now - lastCloudErrorAt > 12000) {
+        lastCloudErrorAt = now;
+        if (window.showToast) window.showToast(msg);
+      }
+    }
 
     function clearCloudSubs() {
       unsubs.forEach(fn => { try { fn(); } catch (e) {} });
       unsubs = [];
     }
 
+    function mergeTeamsList(remoteTeams) {
+      const localById = new Map((window.state.teams || []).map(t => [t.id, t]));
+      const mergedTeams = remoteTeams.map(rt => {
+        const local = localById.get(rt.id);
+        const memberMap = new Map();
+        if (local && Array.isArray(local.members)) {
+          local.members.forEach(m => memberMap.set(m.id, m));
+        }
+        if (Array.isArray(rt.members)) {
+          rt.members.forEach(m => {
+            const prev = memberMap.get(m.id);
+            if (!prev) {
+              memberMap.set(m.id, m);
+            } else {
+              const routeMap = new Map();
+              (prev.route || []).forEach(r => routeMap.set(r.id, r));
+              (m.route || []).forEach(r => routeMap.set(r.id, r));
+              const mergedRoute = Array.from(routeMap.values())
+                .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0))
+                .slice(-120);
+              memberMap.set(m.id, { ...prev, ...m, route: mergedRoute });
+            }
+          });
+        }
+        return {
+          id: rt.id,
+          name: rt.name || rt.id,
+          sectorId: rt.sectorId || '',
+          shareMemberTracks: Boolean(rt.shareMemberTracks),
+          pendingAckSectorId: rt.pendingAckSectorId || null,
+          lastSeen: Math.max(Number(rt.lastSeen || 0), Number(local?.lastSeen || 0)) || Date.now(),
+          members: Array.from(memberMap.values())
+        };
+      });
+      localById.forEach((lt, id) => {
+        if (!mergedTeams.some(mt => mt.id === id)) mergedTeams.push(lt);
+      });
+      window.state.teams = mergedTeams;
+      try { localStorage.setItem('AFAD_ARAZI_KOORD_PRO_V3', JSON.stringify(window.state)); } catch (e) {}
+      if (window.populateJoinTeamSelect) window.populateJoinTeamSelect();
+      if (window.renderAll) window.renderAll();
+      if (window.checkPendingAssignmentModal) window.checkPendingAssignmentModal();
+    }
+
     function subscribeOperationCloud(opId) {
       clearCloudSubs();
-      currentOpId = (opId || 'AFAD-OP-01').trim() || 'AFAD-OP-01';
+      currentOpId = (opId || 'AFAD-OP-01').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'AFAD-OP-01';
       const opDoc = doc(db, 'operations', currentOpId);
 
-      // Teams (ID bazlı üye birleştirme ile veri kaybını önle)
       unsubs.push(onSnapshot(collection(opDoc, 'teams'), (snap) => {
         const remoteTeams = [];
         snap.forEach(d => remoteTeams.push({ id: d.id, ...d.data() }));
-        if (remoteTeams.length > 0) {
-          const localById = new Map((window.state.teams || []).map(t => [t.id, t]));
-          const mergedTeams = remoteTeams.map(rt => {
-            const local = localById.get(rt.id);
-            const memberMap = new Map();
-            if (local && Array.isArray(local.members)) {
-              local.members.forEach(m => memberMap.set(m.id, m));
-            }
-            if (Array.isArray(rt.members)) {
-              rt.members.forEach(m => {
-                const prev = memberMap.get(m.id);
-                if (!prev) {
-                  memberMap.set(m.id, m);
-                } else {
-                  const routeMap = new Map();
-                  (prev.route || []).forEach(r => routeMap.set(r.id, r));
-                  (m.route || []).forEach(r => routeMap.set(r.id, r));
-                  const mergedRoute = Array.from(routeMap.values()).sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0)).slice(-120);
-                  memberMap.set(m.id, { ...prev, ...m, route: mergedRoute });
-                }
-              });
-            }
-            return {
-              id: rt.id,
-              name: rt.name || rt.id,
-              sectorId: rt.sectorId || '',
-              shareMemberTracks: Boolean(rt.shareMemberTracks),
-              pendingAckSectorId: rt.pendingAckSectorId || null,
-              lastSeen: Math.max(Number(rt.lastSeen || 0), Number(local?.lastSeen || 0)) || Date.now(),
-              members: Array.from(memberMap.values())
-            };
-          });
-          // Henüz buluta yazılmamış yerel ekip varsa koru
-          localById.forEach((lt, id) => {
-            if (!mergedTeams.some(mt => mt.id === id)) mergedTeams.push(lt);
-          });
-          window.state.teams = mergedTeams;
-          try { localStorage.setItem('AFAD_ARAZI_KOORD_PRO_V3', JSON.stringify(window.state)); } catch (e) {}
-          window.populateJoinTeamSelect();
-          window.renderAll();
-          window.checkPendingAssignmentModal();
-        }
-      }));
+        if (remoteTeams.length > 0) mergeTeamsList(remoteTeams);
+      }, () => notifyCloudIssue('Ekip canlı akışı gecikmeli; yerel tampon aktif.')));
 
-      // Sectors
       unsubs.push(onSnapshot(collection(opDoc, 'sectors'), (snap) => {
         const remoteSectors = [];
         snap.forEach(d => remoteSectors.push({ id: d.id, ...d.data() }));
@@ -2661,21 +2661,20 @@
             status: s.status || 'bekliyor',
             coords: Array.isArray(s.coords) ? s.coords.map(c => Array.isArray(c) ? c : [c.lat, c.lng]) : []
           }));
-          window.renderAll();
-          window.checkPendingAssignmentModal();
+          try { localStorage.setItem('AFAD_ARAZI_KOORD_PRO_V3', JSON.stringify(window.state)); } catch (e) {}
+          if (window.renderAll) window.renderAll();
+          if (window.checkPendingAssignmentModal) window.checkPendingAssignmentModal();
         }
-      }));
+      }, () => notifyCloudIssue('Sektör canlı akışı gecikmeli.')));
 
-      // Findings
       unsubs.push(onSnapshot(collection(opDoc, 'findings'), (snap) => {
         const remoteFindings = [];
         snap.forEach(d => remoteFindings.push({ id: d.id, ...d.data() }));
         remoteFindings.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
         window.state.findings = remoteFindings;
-        window.renderAll();
-      }));
+        if (window.renderAll) window.renderAll();
+      }, () => notifyCloudIssue('Bulgu akışı gecikmeli.')));
 
-      // Alerts / SOS
       unsubs.push(onSnapshot(collection(opDoc, 'alerts'), (snap) => {
         let active = null;
         snap.forEach(d => {
@@ -2685,10 +2684,9 @@
           }
         });
         window.state.activeSOS = active;
-        window.renderActiveSOSBanner();
-      }));
+        if (window.renderActiveSOSBanner) window.renderActiveSOSBanner();
+      }, () => {}));
 
-      // Settings / Admin Auth
       unsubs.push(onSnapshot(doc(opDoc, 'settings', 'config'), (snap) => {
         if (snap.exists()) {
           const cfg = snap.data();
@@ -2704,7 +2702,7 @@
             } catch (e) {}
           }
         }
-      }));
+      }, () => {}));
     }
 
     async function cloudUpsert(subcol, docId, payload) {
@@ -2719,11 +2717,6 @@
       await deleteDoc(doc(db, 'operations', opId, subcol, docId));
     }
 
-    async function cloudGetAdminConfig(opId) {
-      const snap = await getDoc(doc(db, 'operations', opId, 'settings', 'config'));
-      return snap.exists() ? snap.data() : null;
-    }
-
     async function upsertMember(teamId, memberObj, lastSeen) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
       const teamRef = doc(db, 'operations', opId, 'teams', teamId);
@@ -2731,8 +2724,18 @@
       const existing = snap.exists() ? snap.data() : {};
       const members = Array.isArray(existing.members) ? [...existing.members] : [];
       const idx = members.findIndex(m => m.id === memberObj.id);
-      if (idx >= 0) members[idx] = { ...members[idx], ...memberObj };
-      else members.push(memberObj);
+      if (idx >= 0) {
+        const prev = members[idx];
+        const routeMap = new Map();
+        (prev.route || []).forEach(r => routeMap.set(r.id, r));
+        (memberObj.route || []).forEach(r => routeMap.set(r.id, r));
+        const mergedRoute = Array.from(routeMap.values())
+          .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0))
+          .slice(-120);
+        members[idx] = { ...prev, ...memberObj, route: mergedRoute };
+      } else {
+        members.push(memberObj);
+      }
       await setDoc(doc(db, 'operations', opId), { opId, updatedAt: Date.now() }, { merge: true });
       await setDoc(teamRef, {
         id: teamId,
@@ -2745,35 +2748,35 @@
       }, { merge: true });
     }
 
+    async function syncAllState(stateObj) {
+      const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+      const opDoc = doc(db, 'operations', opId);
+      await setDoc(opDoc, { opId, updatedAt: Date.now() }, { merge: true });
+      for (const t of (stateObj.teams || [])) {
+        await setDoc(doc(opDoc, 'teams', t.id), t, { merge: true });
+      }
+      for (const s of (stateObj.sectors || [])) {
+        await setDoc(doc(opDoc, 'sectors', s.id), {
+          id: s.id,
+          name: s.name,
+          status: s.status,
+          coords: (s.coords || []).map(c => ({ lat: c[0], lng: c[1] }))
+        }, { merge: true });
+      }
+      for (const f of (stateObj.findings || [])) {
+        await setDoc(doc(opDoc, 'findings', f.id), f, { merge: true });
+      }
+    }
+
     window.afadCloud = {
       subscribe: subscribeOperationCloud,
       clear: clearCloudSubs,
       upsert: cloudUpsert,
       upsertMember,
       remove: cloudDelete,
-      getAdminConfig: cloudGetAdminConfig,
-      syncAllState: async (stateObj) => {
-        const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
-        const opDoc = doc(db, 'operations', opId);
-        await setDoc(opDoc, { opId, updatedAt: Date.now() }, { merge: true });
-        for (const t of (stateObj.teams || [])) {
-          await setDoc(doc(opDoc, 'teams', t.id), t, { merge: true });
-        }
-        for (const s of (stateObj.sectors || [])) {
-          await setDoc(doc(opDoc, 'sectors', s.id), {
-            id: s.id,
-            name: s.name,
-            status: s.status,
-            coords: (s.coords || []).map(c => ({ lat: c[0], lng: c[1] }))
-          }, { merge: true });
-        }
-        for (const f of (stateObj.findings || [])) {
-          await setDoc(doc(opDoc, 'findings', f.id), f, { merge: true });
-        }
-      }
+      syncAllState
     };
 
-    // Başlangıçta varsayılan operasyon odasını dinle
     subscribeOperationCloud(window.getOperationCode ? window.getOperationCode() : 'AFAD-OP-01');
   </script>
 </body>
