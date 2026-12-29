@@ -11,13 +11,13 @@
   "lang": "tr",
   "icons": [
     {
-      "src": "./icon-192.png",
+      "src": "./1798576205331.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-512.png",
+      "src": "./1798576207522.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
