@@ -303,19 +303,21 @@
   </header>
 
   <!-- YÖNETİCİ SOS UYARI ŞERİDİ -->
-  <div id="sos-alert-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[1300] w-[min(520px,calc(100vw-20px))] bg-red-950/95 border-2 border-red-500 rounded-xl p-3 shadow-2xl space-y-2 pulse-crimson">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 text-red-200 font-extrabold text-xs">
-        <i class="fa-solid fa-triangle-exclamation text-red-400 text-sm"></i>
-        <span>ACİL YARDIM ÇAĞRISI</span>
+  <div id="sos-alert-banner" class="hidden fixed inset-0 z-[1300] flex items-center justify-center p-4 pointer-events-none">
+    <div class="pointer-events-auto w-full max-w-md bg-red-950/95 border-2 border-red-500 rounded-xl p-3.5 shadow-2xl space-y-2.5 pulse-crimson">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-red-200 font-extrabold text-xs">
+          <i class="fa-solid fa-triangle-exclamation text-red-400 text-sm"></i>
+          <span>ACİL YARDIM ÇAĞRISI</span>
+        </div>
+        <span id="sos-alert-time" class="text-[10px] font-mono text-red-300">-</span>
       </div>
-      <span id="sos-alert-time" class="text-[10px] font-mono text-red-300">-</span>
-    </div>
-    <div id="sos-alert-details" class="text-[11px] text-white leading-snug"></div>
-    <div id="sos-alert-coords" class="text-[10px] font-mono bg-bg/80 border border-red-700 rounded-lg p-1.5 text-red-200"></div>
-    <div class="grid grid-cols-2 gap-1.5">
-      <button onclick="focusActiveSOS()" class="btn btn-orange !py-1.5 !text-[10px]"><i class="fa-solid fa-crosshairs"></i> Haritada Odakla</button>
-      <button onclick="acknowledgeSOS()" class="btn btn-green !py-1.5 !text-[10px]"><i class="fa-solid fa-check"></i> Onayla ve Kapat</button>
+      <div id="sos-alert-details" class="text-[11px] text-white leading-snug"></div>
+      <div id="sos-alert-coords" class="text-[10px] font-mono bg-bg/80 border border-red-700 rounded-lg p-1.5 text-red-200"></div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button onclick="focusActiveSOS()" class="btn btn-orange !py-1.5 !text-[10px]"><i class="fa-solid fa-crosshairs"></i> Haritada Odakla</button>
+        <button onclick="acknowledgeSOS()" class="btn btn-green !py-1.5 !text-[10px]"><i class="fa-solid fa-check"></i> Onayla ve Kapat</button>
+      </div>
     </div>
   </div>
 
@@ -588,6 +590,8 @@
         <p id="admin-login-err" class="hidden text-[11px] text-red-400 font-semibold">Hatalı şifre.</p>
         <button onclick="loginAdmin()" class="btn btn-navy w-full">Yönetici Girişi Yap</button>
       </div>
+
+      <div class="text-center text-[10px] text-muted/40 pt-1">Afad Sakarya - 2026</div>
     </div>
   </div>
 
@@ -612,6 +616,22 @@
       <button onclick="acknowledgeAssignment()" class="btn btn-orange w-full !py-2.5 !text-sm">
         <i class="fa-solid fa-check-double"></i> Tamam, Anlaşıldı
       </button>
+    </div>
+  </div>
+
+  <!-- 9. YÖNETİCİ EKİP DETAY POP-UP MODALI -->
+  <div id="team-detail-modal" class="hidden fixed inset-0 z-[2400] bg-bg/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeTeamDetailModal()">
+    <div class="w-full max-w-md max-h-[80dvh] flex flex-col bg-panel border border-border rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 bg-surface border-b border-border shrink-0">
+        <div class="min-w-0">
+          <h3 id="tdm-title" class="text-sm font-extrabold text-ink truncate">Ekip Detayı</h3>
+          <div id="tdm-subtitle" class="text-[10px] font-mono text-orange">-</div>
+        </div>
+        <button onclick="closeTeamDetailModal()" class="w-7 h-7 rounded-lg bg-panel border border-border text-muted hover:text-ink flex items-center justify-center transition" title="Kapat">
+          <i class="fa-solid fa-xmark text-xs"></i>
+        </button>
+      </div>
+      <div id="tdm-body" class="flex-1 overflow-y-auto p-3.5 space-y-2.5 select-text"></div>
     </div>
   </div>
 
@@ -736,7 +756,7 @@
     }
 
     function defaultState() {
-      return { sectors: [], teams: [], findings: [], importedTracks: [], activeSOS: null };
+      return { sectors: [], teams: [], findings: [], importedTracks: [], archivedTracks: [], activeSOS: null };
     }
 
     function defaultAdminLocalVis() {
@@ -814,6 +834,7 @@
           if (p && Array.isArray(p.sectors) && Array.isArray(p.teams)) {
             if (!Array.isArray(p.findings)) p.findings = [];
             if (!Array.isArray(p.importedTracks)) p.importedTracks = [];
+            if (!Array.isArray(p.archivedTracks)) p.archivedTracks = [];
             return p;
           }
         }
@@ -1316,13 +1337,89 @@
       else team.pendingAckSectorId = null;
       saveState(); renderAll();
     }
+    function archiveMemberTrack(team, mem) {
+      if (!mem || !Array.isArray(mem.route) || mem.route.length === 0) return;
+      if (!Array.isArray(state.archivedTracks)) state.archivedTracks = [];
+      const arc = {
+        id: 'ARC-' + Date.now().toString().slice(-5) + '-' + mem.id,
+        teamId: team.id,
+        teamName: team.name,
+        memberId: mem.id,
+        memberName: mem.name,
+        role: mem.role || 'personel',
+        route: mem.route.map(r => ({ id: r.id, lat: r.lat, lng: r.lng, ts: r.ts })),
+        archivedAt: Date.now()
+      };
+      state.archivedTracks.push(arc);
+      if (isOnline && window.afadCloud) window.afadCloud.upsert('archivedTracks', arc.id, arc).catch(() => {});
+    }
     function deleteTeam(teamId) {
       if (session.type !== 'admin') return;
+      const target = state.teams.find(t => t.id === teamId);
+      if (target && Array.isArray(target.members)) {
+        target.members.forEach(m => archiveMemberTrack(target, m));
+      }
       state.teams = state.teams.filter(t => t.id !== teamId);
       adminLocalVis.hiddenTeams = adminLocalVis.hiddenTeams.filter(id => id !== teamId);
       saveAdminLocalVis(); saveState();
       if (window.afadCloud) window.afadCloud.remove('teams', teamId).catch(() => {});
-      populateJoinTeamSelect(); renderAll(); showToast('Ekip silindi.');
+      closeTeamDetailModal();
+      populateJoinTeamSelect(); renderAll(); showToast('Ekip silindi (izler, bulgular ve sektörler korundu).');
+    }
+    function deleteTeamMember(teamId, memberId) {
+      if (session.type !== 'field' || session.memberRole !== 'lider' || session.teamId !== teamId) return;
+      if (memberId === session.memberId) { showToast('Kendi kaydınızı silemezsiniz.'); return; }
+      const team = state.teams.find(t => t.id === teamId);
+      if (!team) return;
+      const mem = team.members.find(m => m.id === memberId);
+      if (!mem) return;
+      archiveMemberTrack(team, mem);
+      team.members = team.members.filter(m => m.id !== memberId);
+      team.lastSeen = Date.now();
+      saveState();
+      if (isOnline && window.afadCloud) window.afadCloud.upsert('teams', team.id, team).catch(() => {});
+      renderAll(); showToast(`${mem.name} ekipten çıkarıldı (izleri ve bulguları korundu).`);
+    }
+    function openTeamDetailModal(teamId) {
+      if (session.type !== 'admin') return;
+      const team = state.teams.find(t => t.id === teamId);
+      if (!team) return;
+      const sec = state.sectors.find(s => s.id === team.sectorId);
+      document.getElementById('tdm-title').textContent = team.name;
+      document.getElementById('tdm-subtitle').textContent = `${team.id} · ${sec ? sec.name : 'Sektör atanmadı'}`;
+      const body = document.getElementById('tdm-body');
+      const membersHtml = (!team.members || team.members.length === 0)
+        ? `<div class="bg-surface border border-border rounded-xl p-3 text-xs text-muted text-center">Bu ekipte kayıtlı personel yok.</div>`
+        : team.members.map(m => {
+            const ptsCount = Array.isArray(m.route) ? m.route.length : 0;
+            const lastPt = ptsCount > 0 ? m.route[ptsCount - 1] : null;
+            const lastTime = lastPt && lastPt.ts ? new Date(lastPt.ts).toLocaleTimeString('tr-TR') : 'Konum yok';
+            const statusHtml = lastPt
+              ? `<span class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300 text-[9px] font-bold">Aktif · ${lastTime}</span>`
+              : `<span class="px-1.5 py-0.5 rounded bg-panel border border-border text-muted text-[9px] font-bold">Konum Bekleniyor</span>`;
+            return `<div class="bg-surface border border-border rounded-xl p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-ink truncate">${escapeHtml(m.name)}</div>
+                  <div class="text-[10px] ${m.role === 'lider' ? 'text-orange font-semibold' : 'text-muted'}">${m.role === 'lider' ? 'Ekip Lideri' : 'Personel'}</div>
+                </div>
+                ${statusHtml}
+              </div>
+              <div class="flex items-center justify-between text-[10px] text-muted bg-panel rounded-lg px-2 py-1">
+                <span>İz Noktası: <b class="font-mono text-cyanTrack">${ptsCount}</b></span>
+                <span class="font-mono">${lastPt ? escapeHtml(toDD(lastPt.lat, lastPt.lng)) : '-'}</span>
+              </div>
+            </div>`;
+          }).join('');
+      body.innerHTML = `<div class="flex items-center justify-between bg-surface border border-border rounded-xl px-3 py-2 text-[11px]">
+        <span class="text-muted">Ekip Durumu:</span>
+        <div class="flex items-center gap-2">${getStaleBadge(team)}<span class="font-mono text-cyanTrack font-bold">${escapeHtml(formatTR(calcTeamDistanceKm(team), 2))} km</span></div>
+      </div>${membersHtml}`;
+      document.getElementById('team-detail-modal').classList.remove('hidden');
+    }
+    function closeTeamDetailModal() {
+      const m = document.getElementById('team-detail-modal');
+      if (m) m.classList.add('hidden');
     }
 
     function setFindingType(type) {
@@ -1336,13 +1433,31 @@
       const note = sanitizeText(noteInp.value, 180) || `${findingMeta(selectedFindingType).label} işareti`;
       const myTeam = state.teams.find(t => t.id === session.teamId);
       const myMem = myTeam && myTeam.members.find(m => m.id === session.memberId);
-      const newFinding = { id: 'BLG-' + Date.now().toString().slice(-4), type: selectedFindingType, note, lat: pt[0], lng: pt[1], teamId: myTeam ? myTeam.id : 'MERKEZ', teamName: myTeam ? myTeam.name : 'Merkez', reporter: myMem ? myMem.name : 'Yönetici', ts: Date.now() };
+      const newFinding = { id: 'BLG-' + Date.now().toString().slice(-4), type: selectedFindingType, note, lat: pt[0], lng: pt[1], teamId: myTeam ? myTeam.id : 'MERKEZ', teamName: myTeam ? myTeam.name : 'Merkez', reporter: myMem ? myMem.name : 'Yönetici', reporterId: myMem ? myMem.id : 'ADMIN', ts: Date.now() };
       state.findings.unshift(newFinding);
       noteInp.value = ''; saveState();
       if (isOnline && window.afadCloud) window.afadCloud.upsert('findings', newFinding.id, newFinding).catch(() => {});
       renderAll(); map.setView(pt, Math.max(map.getZoom(), 15), { animate: true }); showToast('Bulgu işlendi.');
     }
     function focusFinding(id) { const f = state.findings.find(x => x.id === id); if (f) map.setView([f.lat, f.lng], 16, { animate: true }); }
+    function canDeleteFinding(f) {
+      if (session.type === 'admin') return true;
+      if (session.type !== 'field') return false;
+      if (session.memberRole === 'lider') return f.teamId === session.teamId;
+      const myTeam = state.teams.find(t => t.id === session.teamId);
+      const myMem = myTeam && myTeam.members.find(m => m.id === session.memberId);
+      if (f.reporterId) return f.reporterId === session.memberId;
+      return Boolean(myMem && f.teamId === session.teamId && f.reporter === myMem.name);
+    }
+    function deleteFinding(findingId) {
+      const f = state.findings.find(x => x.id === findingId);
+      if (!f || !canDeleteFinding(f)) { showToast('Bu bulguyu silme yetkiniz yok.'); return; }
+      state.findings = state.findings.filter(x => x.id !== findingId);
+      adminLocalVis.hiddenFindings = adminLocalVis.hiddenFindings.filter(id => id !== findingId);
+      saveAdminLocalVis(); saveState();
+      if (window.afadCloud) window.afadCloud.remove('findings', findingId).catch(() => {});
+      renderAll(); showToast('Bulgu silindi.');
+    }
 
     function startSOSHold(ev) {
       if (ev) ev.preventDefault();
@@ -1530,6 +1645,17 @@
             L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: mem.role === 'lider' ? '#ea580c' : '#06b6d4', fillOpacity: 1 }).addTo(teamMarkerLayerGroup).bindPopup(`<b>${escapeHtml(mem.name)}</b><br/>${escapeHtml(team.name)}`);
           });
         });
+        (state.archivedTracks || []).forEach(arc => {
+          if (session.type === 'field' && arc.teamId !== session.teamId) return;
+          if (session.type === 'field' && session.memberRole !== 'lider') {
+            const myTeam = state.teams.find(t => t.id === session.teamId);
+            if (!myTeam || !myTeam.shareMemberTracks) return;
+          }
+          if (!Array.isArray(arc.route) || arc.route.length === 0) return;
+          const pts = arc.route.map(r => [r.lat, r.lng]);
+          if (pts.length > 1) L.polyline(pts, { color: '#06b6d4', weight: 3, opacity: 0.7, dashArray: '5,5' }).addTo(trackLayerGroup);
+          L.circleMarker(pts[pts.length - 1], { radius: 5, color: '#fff', weight: 1.5, fillColor: '#64748b', fillOpacity: 0.9 }).addTo(teamMarkerLayerGroup).bindPopup(`<b>${escapeHtml(arc.memberName)}</b> (Arşiv İz)<br/>${escapeHtml(arc.teamName)}`);
+        });
       }
       findingLayerGroup.clearLayers();
       if (session.type !== 'admin' || adminLocalVis.showFindings) {
@@ -1554,7 +1680,7 @@
       const el = document.getElementById('team-list'); if (!el) return;
       el.innerHTML = state.teams.length === 0 ? `<div class="bg-surface border border-border rounded-xl p-3 text-xs text-muted text-center">Henüz ekip yok.</div>` : state.teams.map(team => {
         const sec = state.sectors.find(s => s.id === team.sectorId); const hidden = !adminLocalVis.showTracks || adminLocalVis.hiddenTeams.includes(team.id);
-        return `<div class="bg-surface border border-border rounded-xl p-3 space-y-2 ${hidden ? 'opacity-60' : ''}"><div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-bold text-ink break-words">${escapeHtml(team.name)}</div><div class="flex flex-wrap items-center gap-1.5 mt-0.5"><span class="text-[10px] font-mono text-orange">${escapeHtml(team.id)}</span>${getStaleBadge(team)}</div></div><div class="flex items-center gap-1 shrink-0"><button onclick="toggleAdminTeamVisibility('${escapeHtml(team.id)}')" class="btn ${hidden ? 'btn-ghost !text-muted' : 'btn-navy'} !py-1 !px-2 !text-[10px]">${hidden ? 'Gizli' : 'Açık'}</button><button onclick="deleteTeam('${escapeHtml(team.id)}')" class="btn btn-ghost !py-1 !px-2 !text-red-400" title="Ekibi Sil"><i class="fa-solid fa-trash text-[10px]"></i></button></div></div><div class="text-[10px] text-muted">Mesafe: <b class="font-mono text-cyanTrack">${escapeHtml(formatTR(calcTeamDistanceKm(team), 2))} km</b> · ${team.members.length} kişi</div><select onchange="assignTeamSector('${escapeHtml(team.id)}', this.value)" class="form-input !py-1 !text-[11px]"><option value="">-- Sektör Ata / Kaldır --</option>${state.sectors.map(s => `<option value="${escapeHtml(s.id)}" ${team.sectorId === s.id ? 'selected' : ''}>${escapeHtml(sectorDisplayName(s))}</option>`).join('')}</select></div>`;
+        return `<div class="bg-surface border border-border rounded-xl p-3 space-y-2 ${hidden ? 'opacity-60' : ''}"><div class="flex items-start justify-between gap-2"><div class="min-w-0 cursor-pointer" onclick="openTeamDetailModal('${escapeHtml(team.id)}')" title="Personel ve durum detayını gör"><div class="text-xs font-bold text-ink break-words hover:text-orange transition">${escapeHtml(team.name)}</div><div class="flex flex-wrap items-center gap-1.5 mt-0.5"><span class="text-[10px] font-mono text-orange">${escapeHtml(team.id)}</span>${getStaleBadge(team)}</div></div><div class="flex items-center gap-1 shrink-0"><button onclick="toggleAdminTeamVisibility('${escapeHtml(team.id)}')" class="btn ${hidden ? 'btn-ghost !text-muted' : 'btn-navy'} !py-1 !px-2 !text-[10px]">${hidden ? 'Gizli' : 'Açık'}</button><button onclick="deleteTeam('${escapeHtml(team.id)}')" class="btn btn-ghost !py-1 !px-2 !text-red-400" title="Ekibi Sil"><i class="fa-solid fa-trash text-[10px]"></i></button></div></div><div class="text-[10px] text-muted">Mesafe: <b class="font-mono text-cyanTrack">${escapeHtml(formatTR(calcTeamDistanceKm(team), 2))} km</b> · ${team.members.length} kişi</div><select onchange="assignTeamSector('${escapeHtml(team.id)}', this.value)" class="form-input !py-1 !text-[11px]"><option value="">-- Sektör Ata / Kaldır --</option>${state.sectors.map(s => `<option value="${escapeHtml(s.id)}" ${team.sectorId === s.id ? 'selected' : ''}>${escapeHtml(sectorDisplayName(s))}</option>`).join('')}</select></div>`;
       }).join('');
     }
 
@@ -1569,7 +1695,7 @@
       } else leaderCard.classList.add('hidden');
       const sec = state.sectors.find(s => s.id === myTeam.sectorId);
       document.getElementById('mission-sector-card').innerHTML = sec ? `<div class="bg-surface border border-border rounded-xl p-3 space-y-2"><div class="flex items-start justify-between gap-2"><div><div class="text-[10px] text-muted">Atanan Sektör</div><div class="text-xs font-bold text-ink">${escapeHtml(sec.name)}</div><div class="text-[10px] font-mono text-cyanTrack">${escapeHtml(formatSectorArea(sec.coords))}</div></div><span class="px-2 py-0.5 rounded border text-[10px] font-bold ${statusInfo(sec.status).badge}">${escapeHtml(statusInfo(sec.status).label)}</span></div><button onclick="focusSector('${escapeHtml(sec.id)}')" class="btn btn-navy w-full !py-1.5 !text-[11px]"><i class="fa-solid fa-crosshairs"></i> Sektöre Odaklan</button></div>` : `<div class="bg-surface border border-border rounded-xl p-3 text-xs text-muted text-center">Henüz sektör ataması yapılmadı.</div>`;
-      document.getElementById('mission-team-card').innerHTML = `<div class="bg-surface border border-border rounded-xl p-3 space-y-2"><div class="flex items-center justify-between"><div><div class="text-xs font-bold text-ink">${escapeHtml(myTeam.name)}</div><div class="text-[10px] font-mono text-orange">${escapeHtml(myTeam.id)}</div></div>${getStaleBadge(myTeam)}</div><div class="space-y-1 pt-1 border-t border-border/70">${myTeam.members.map(m => `<div class="flex items-center justify-between text-[11px] bg-panel rounded-lg px-2.5 py-1"><span>${escapeHtml(m.name)}</span><span class="text-[10px] ${m.role === 'lider' ? 'text-orange font-semibold' : 'text-muted'}">${m.role === 'lider' ? 'Ekip Lideri' : 'Personel'}</span></div>`).join('')}</div></div>`;
+      document.getElementById('mission-team-card').innerHTML = `<div class="bg-surface border border-border rounded-xl p-3 space-y-2"><div class="flex items-center justify-between"><div><div class="text-xs font-bold text-ink">${escapeHtml(myTeam.name)}</div><div class="text-[10px] font-mono text-orange">${escapeHtml(myTeam.id)}</div></div>${getStaleBadge(myTeam)}</div><div class="space-y-1 pt-1 border-t border-border/70">${myTeam.members.map(m => `<div class="flex items-center justify-between gap-2 text-[11px] bg-panel rounded-lg px-2.5 py-1"><span class="truncate">${escapeHtml(m.name)}</span><div class="flex items-center gap-1.5 shrink-0"><span class="text-[10px] ${m.role === 'lider' ? 'text-orange font-semibold' : 'text-muted'}">${m.role === 'lider' ? 'Ekip Lideri' : 'Personel'}</span>${(session.memberRole === 'lider' && m.id !== session.memberId) ? `<button onclick="deleteTeamMember('${escapeHtml(myTeam.id)}', '${escapeHtml(m.id)}')" class="btn btn-ghost !py-0.5 !px-1.5 !text-red-400" title="Personeli Çıkar"><i class="fa-solid fa-trash text-[10px]"></i></button>` : ''}</div></div>`).join('')}</div></div>`;
     }
 
     function renderFindingsList() {
@@ -1577,7 +1703,7 @@
       const list = getVisibleFindings(); const isAdmin = session.type === 'admin';
       el.innerHTML = list.length === 0 ? `<div class="bg-surface border border-border rounded-xl p-3 text-xs text-muted text-center">Henüz bulgu yok.</div>` : list.map(f => {
         const m = findingMeta(f.type); const hidden = isAdmin && (!adminLocalVis.showFindings || adminLocalVis.hiddenFindings.includes(f.id));
-        return `<div class="bg-surface border border-border rounded-xl p-2.5 space-y-1.5 ${hidden ? 'opacity-60' : ''}"><div class="flex items-start justify-between gap-2"><div class="min-w-0 cursor-pointer" onclick="focusFinding('${escapeHtml(f.id)}')"><span class="text-[10px] font-bold uppercase" style="color:${m.color}">${escapeHtml(m.label)}</span><div class="text-xs font-semibold text-ink break-words">${escapeHtml(f.note)}</div><div class="text-[10px] text-muted">${escapeHtml(f.teamName)} · ${new Date(f.ts).toLocaleTimeString('tr-TR')}</div></div><div class="flex items-center gap-1">${isAdmin ? `<button onclick="toggleAdminFindingVisibility('${escapeHtml(f.id)}')" class="btn ${hidden ? 'btn-ghost !text-muted' : 'btn-navy'} !py-1 !px-2 !text-[10px]">${hidden ? 'Gizli' : 'Açık'}</button>` : ''}<button onclick="focusFinding('${escapeHtml(f.id)}')" class="btn btn-ghost !py-1 !px-2 !text-[10px]"><i class="fa-solid fa-crosshairs"></i></button></div></div><div class="text-[9.5px] font-mono text-muted bg-panel rounded px-2 py-1 truncate">${escapeHtml(toDD(f.lat, f.lng))}</div></div>`;
+        return `<div class="bg-surface border border-border rounded-xl p-2.5 space-y-1.5 ${hidden ? 'opacity-60' : ''}"><div class="flex items-start justify-between gap-2"><div class="min-w-0 cursor-pointer" onclick="focusFinding('${escapeHtml(f.id)}')"><span class="text-[10px] font-bold uppercase" style="color:${m.color}">${escapeHtml(m.label)}</span><div class="text-xs font-semibold text-ink break-words">${escapeHtml(f.note)}</div><div class="text-[10px] text-muted">${escapeHtml(f.teamName)} · ${new Date(f.ts).toLocaleTimeString('tr-TR')}</div></div><div class="flex items-center gap-1">${isAdmin ? `<button onclick="toggleAdminFindingVisibility('${escapeHtml(f.id)}')" class="btn ${hidden ? 'btn-ghost !text-muted' : 'btn-navy'} !py-1 !px-2 !text-[10px]">${hidden ? 'Gizli' : 'Açık'}</button>` : ''}<button onclick="focusFinding('${escapeHtml(f.id)}')" class="btn btn-ghost !py-1 !px-2 !text-[10px]"><i class="fa-solid fa-crosshairs"></i></button>${canDeleteFinding(f) ? `<button onclick="deleteFinding('${escapeHtml(f.id)}')" class="btn btn-ghost !py-1 !px-2 !text-red-400" title="Bulguyu Sil"><i class="fa-solid fa-trash text-[10px]"></i></button>` : ''}</div></div><div class="text-[9.5px] font-mono text-muted bg-panel rounded px-2 py-1 truncate">${escapeHtml(toDD(f.lat, f.lng))}</div></div>`;
       }).join('');
     }
 
@@ -1731,6 +1857,13 @@
         if (window.renderAll) window.renderAll();
       }, () => {}));
 
+      unsubs.push(onSnapshot(collection(opDoc, 'archivedTracks'), (snap) => {
+        const remoteArcs = []; snap.forEach(d => remoteArcs.push({ id: d.id, ...d.data() }));
+        window.state.archivedTracks = remoteArcs;
+        try { localStorage.setItem('AFAD_ARAZI_KOORD_LIVE_V1', JSON.stringify(window.state)); } catch (e) {}
+        if (window.renderAll) window.renderAll();
+      }, () => {}));
+
       unsubs.push(onSnapshot(collection(opDoc, 'alerts'), (snap) => {
         let active = null;
         snap.forEach(d => { const data = d.data(); if (data && data.status === 'active' && (!active || Number(data.ts || 0) > Number(active.ts || 0))) active = { id: d.id, ...data }; });
@@ -1782,12 +1915,13 @@
       for (const t of (stateObj.teams || [])) await setDoc(doc(opDoc, 'teams', t.id), t, { merge: true });
       for (const s of (stateObj.sectors || [])) await setDoc(doc(opDoc, 'sectors', s.id), { id: s.id, name: s.name, status: s.status, coords: (s.coords || []).map(c => ({ lat: c[0], lng: c[1] })) }, { merge: true });
       for (const f of (stateObj.findings || [])) await setDoc(doc(opDoc, 'findings', f.id), f, { merge: true });
+      for (const a of (stateObj.archivedTracks || [])) await setDoc(doc(opDoc, 'archivedTracks', a.id), a, { merge: true });
     }
 
     async function clearOperationRoom() {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
       const opDoc = doc(db, 'operations', opId);
-      for (const sub of ['teams', 'sectors', 'findings', 'alerts']) {
+      for (const sub of ['teams', 'sectors', 'findings', 'alerts', 'archivedTracks']) {
         const snap = await getDocs(collection(opDoc, sub));
         for (const d of snap.docs) await deleteDoc(d.ref);
       }
