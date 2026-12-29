@@ -1,0 +1,2175 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AFAD Arazi" />
+  <title>AFAD Arazi Koordinasyon Sistemi</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --success: #16a34a;
+      --warning: #d97706;
+      --radius: 10px;
+      --header-h: 52px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+    }
+
+    /* Login Screen */
+    #loginScreen {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.45);
+    }
+
+    .login-title {
+      margin: 0 0 18px 0;
+      font-size: 18px;
+      font-weight: 700;
+      text-align: center;
+      color: var(--text);
+      letter-spacing: -0.2px;
+    }
+
+    .role-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+    }
+
+    .role-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 8px;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .role-tab.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+      font-family: inherit;
+    }
+
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--primary);
+      transition: opacity 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn:active { opacity: 0.85; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-block { width: 100%; padding: 12px; font-size: 14px; }
+    .btn-secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn-danger { background: var(--danger); }
+    .btn-success { background: var(--success); }
+    .btn-warning { background: var(--warning); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+    .status-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+
+    .error-msg {
+      background: rgba(220, 38, 38, 0.15);
+      border: 1px solid rgba(220, 38, 38, 0.5);
+      color: #fca5a5;
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    /* Main App Layout */
+    #appScreen {
+      display: none;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    header.app-header {
+      height: var(--header-h);
+      min-height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      gap: 8px;
+      z-index: 1000;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .app-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .conn-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .conn-dot.offline { background: var(--danger); }
+
+    .btn-logout {
+      background: rgba(220, 38, 38, 0.18);
+      border: 1px solid rgba(220, 38, 38, 0.5);
+      color: #fecaca;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 7px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .workspace {
+      position: relative;
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #map {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #0b1220;
+    }
+
+    /* Status Bar Overlay on Map */
+    .map-top-bar {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 500;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .pill-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .pill {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      backdrop-filter: blur(4px);
+    }
+
+    .pill.warn { border-color: var(--warning); color: #fde68a; }
+    .pill.danger { border-color: var(--danger); background: rgba(185, 28, 28, 0.92); color: #fff; }
+    .pill.ok { border-color: var(--success); color: #bbf7d0; }
+
+    .pill-btn {
+      cursor: pointer;
+      background: rgba(37, 99, 235, 0.92);
+      border-color: #3b82f6;
+      color: #fff;
+    }
+
+    /* Emergency Banner */
+    #sosBanner {
+      display: none;
+      position: absolute;
+      top: 52px;
+      left: 10px;
+      right: 10px;
+      z-index: 650;
+      background: #b91c1c;
+      border: 2px solid #fecaca;
+      color: #fff;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+
+    .sos-banner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Bottom Action Bar (Mobile & Desktop quick controls) */
+    .bottom-controls {
+      position: absolute;
+      bottom: 12px;
+      left: 10px;
+      right: 10px;
+      z-index: 500;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .bottom-left, .bottom-right {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    /* Hold-to-SOS Button */
+    .sos-hold-btn {
+      position: relative;
+      overflow: hidden;
+      background: #991b1b;
+      border: 2px solid #fca5a5;
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .sos-hold-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: rgba(239, 68, 68, 0.85);
+      z-index: 0;
+      transition: width 0.05s linear;
+    }
+
+    .sos-hold-label {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Side Drawer / Panel */
+    #sidePanel {
+      position: fixed;
+      top: var(--header-h);
+      right: 0;
+      bottom: 0;
+      width: 340px;
+      max-width: 92vw;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      z-index: 900;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.2s ease;
+      box-shadow: -10px 0 30px rgba(0,0,0,0.45);
+    }
+
+    #sidePanel.open {
+      transform: translateX(0);
+    }
+
+    .panel-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      overflow-x: auto;
+    }
+
+    .panel-tab {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      border-bottom: 2px solid transparent;
+    }
+
+    .panel-tab.active {
+      color: #fff;
+      border-bottom-color: var(--primary);
+      background: var(--surface);
+    }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+
+    .section-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px;
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      margin: 0 0 8px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .list-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+    }
+
+    .list-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .item-title {
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .color-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .item-meta {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .badge-bekliyor { background: #475569; }
+    .badge-taraniyor { background: #b45309; }
+    .badge-tamamlandi { background: #15803d; }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(51,65,85,0.5);
+      font-size: 13px;
+    }
+    .check-row:last-child { border-bottom: none; }
+    .check-row input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--primary);
+    }
+
+    /* Drawing Mode Banner */
+    #drawBanner {
+      display: none;
+      position: absolute;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 600;
+      background: rgba(37, 99, 235, 0.95);
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: 92vw;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1500;
+      background: rgba(0,0,0,0.65);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .modal-header h3 { margin: 0; font-size: 15px; }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2500;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      display: none;
+      max-width: 90vw;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+
+    /* Leaflet Dark Tweaks */
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .leaflet-popup-content { margin: 10px 12px; font-size: 12px; line-height: 1.45; }
+    .leaflet-control-layers {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border: 1px solid var(--border) !important;
+    }
+
+    @media (max-width: 380px) {
+      .app-title { font-size: 13px; }
+      header.app-header { padding: 0 8px; gap: 6px; }
+      .btn-logout { padding: 5px 8px; font-size: 11px; }
+      .btn-sm { padding: 5px 8px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="loginScreen">
+  <div class="login-card">
+    <h1 class="login-title">AFAD Arazi Koordinasyon Sistemi</h1>
+
+    <div id="loginError" class="error-msg"></div>
+
+    <div class="role-tabs">
+      <button type="button" class="role-tab active" id="tabField" data-role="field">Saha Kullanıcısı</button>
+      <button type="button" class="role-tab" id="tabAdmin" data-role="admin">Yönetici</button>
+    </div>
+
+    <div class="field">
+      <label for="opIdInput">Operasyon Kodu</label>
+      <input type="text" id="opIdInput" class="input" value="AFAD-OP-01" placeholder="Örn: AFAD-OP-01" autocomplete="off" />
+    </div>
+
+    <!-- Field User Form -->
+    <div id="fieldForm">
+      <div class="field">
+        <label for="userNameInput">Ad Soyad</label>
+        <input type="text" id="userNameInput" class="input" placeholder="Adınız ve soyadınız" autocomplete="name" />
+      </div>
+
+      <div class="field">
+        <label for="teamSelect">Ekip Seçimi</label>
+        <select id="teamSelect" class="select">
+          <option value="">Ekipler yükleniyor...</option>
+        </select>
+        <div class="status-note" id="teamLoadHint">Operasyon koduna kayıtlı ekipler otomatik listelenir.</div>
+      </div>
+
+      <button type="button" class="btn btn-block" id="btnFieldLogin">Sahaya Katıl</button>
+    </div>
+
+    <!-- Admin Form -->
+    <div id="adminForm" style="display:none;">
+      <div class="field">
+        <label for="adminPinInput">Yönetici Şifresi</label>
+        <input type="password" id="adminPinInput" class="input" placeholder="Varsayılan: 1234" inputmode="numeric" />
+      </div>
+      <button type="button" class="btn btn-block" id="btnAdminLogin">Yönetici Olarak Giriş Yap</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="appScreen">
+  <header class="app-header">
+    <div class="header-left">
+      <span id="connDot" class="conn-dot" title="Bağlantı durumu"></span>
+      <h1 class="app-title">AFAD Arazi Koordinasyon Sistemi</h1>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="btnTogglePanel">Panel</button>
+      <button type="button" class="btn-logout" id="btnLogout">Çıkış</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div id="map"></div>
+
+    <!-- Top Status Pills -->
+    <div class="map-top-bar">
+      <div class="pill-group">
+        <span class="pill" id="pillSession">-</span>
+        <span class="pill" id="pillGps">GPS: Kapalı</span>
+        <span class="pill" id="pillPending">Bekleyen Nokta: 0</span>
+        <button type="button" class="pill pill-btn" id="btnSyncNow" style="display:none;">Eşitle</button>
+      </div>
+    </div>
+
+    <!-- Active SOS Alert Banner -->
+    <div id="sosBanner">
+      <div class="sos-banner-row">
+        <div id="sosBannerText" style="font-weight:700; font-size:12px;">ACİL YARDIM ÇAĞRISI!</div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnFocusSos">Konuma Git</button>
+          <button type="button" class="btn btn-success btn-sm" id="btnResolveSos" style="display:none;">Çözüldü</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sector Drawing Banner (Admin) -->
+    <div id="drawBanner">
+      <span id="drawBannerText">Sektör köşelerini haritaya dokunarak işaretleyin (En az 3 nokta)</span>
+      <button type="button" class="btn btn-success btn-sm" id="btnFinishDraw">Kaydet</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnUndoDraw">Geri Al</button>
+      <button type="button" class="btn btn-danger btn-sm" id="btnCancelDraw">İptal</button>
+    </div>
+
+    <!-- Bottom Map Action Buttons -->
+    <div class="bottom-controls">
+      <div class="bottom-left">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCenterMe">Konumum</button>
+        <button type="button" class="btn btn-success btn-sm" id="btnToggleGps">GPS Başlat</button>
+        <button type="button" class="btn btn-warning btn-sm" id="btnAddFinding">Bulgu Ekle</button>
+      </div>
+      <div class="bottom-right">
+        <button type="button" class="sos-hold-btn" id="btnSosHold" style="display:none;">
+          <span class="sos-hold-progress" id="sosProgress"></span>
+          <span class="sos-hold-label" id="sosLabel">ACİL YARDIM (5 sn Basılı Tut)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Side Panel -->
+    <aside id="sidePanel">
+      <div class="panel-tabs" id="panelTabs"></div>
+      <div class="panel-body" id="panelBody"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- FINDING MODAL -->
+<div class="modal-backdrop" id="findingModal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Yeni Bulgu Kaydet</h3>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnCloseFinding">Kapat</button>
+    </div>
+    <div class="field">
+      <label for="findingType">Bulgu Türü</label>
+      <select id="findingType" class="select">
+        <option value="İz / Emare">İz / Emare</option>
+        <option value="Kayıp / Yaralı">Kayıp / Yaralı</option>
+        <option value="Tehlike / Engel">Tehlike / Engel</option>
+        <option value="Kamp / Toplanma">Kamp / Toplanma</option>
+        <option value="Diğer">Diğer</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="findingNote">Açıklama</label>
+      <textarea id="findingNote" class="textarea" rows="3" placeholder="Kısa ve net saha notu yazın..."></textarea>
+    </div>
+    <div class="field">
+      <label>Konum Kaynağı</label>
+      <div id="findingCoordInfo" class="status-note">Mevcut GPS veya harita merkezi kullanılacak.</div>
+    </div>
+    <button type="button" class="btn btn-block btn-warning" id="btnSaveFinding">Bulguyu Kaydet</button>
+  </div>
+</div>
+
+<!-- SECTOR SAVE MODAL -->
+<div class="modal-backdrop" id="sectorModal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Sektör Bilgileri</h3>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnCloseSector">Kapat</button>
+    </div>
+    <div class="field">
+      <label for="sectorNameInput">Sektör Adı</label>
+      <input type="text" id="sectorNameInput" class="input" placeholder="Örn: Sektör A-1" />
+    </div>
+    <div class="field">
+      <label for="sectorTeamSelect">Atanan Ekip</label>
+      <select id="sectorTeamSelect" class="select"></select>
+    </div>
+    <div class="field">
+      <label for="sectorStatusSelect">Durum</label>
+      <select id="sectorStatusSelect" class="select">
+        <option value="Bekliyor">Bekliyor</option>
+        <option value="Taranıyor">Taranıyor</option>
+        <option value="Tamamlandı">Tamamlandı</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="sectorColorInput">Sektör Rengi</label>
+      <input type="color" id="sectorColorInput" class="input" value="#3b82f6" style="height:42px; padding:4px;" />
+    </div>
+    <button type="button" class="btn btn-block" id="btnSaveSector">Sektörü Kaydet</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getFirestore,
+    collection,
+    doc,
+    setDoc,
+    addDoc,
+    updateDoc,
+    deleteDoc,
+    getDoc,
+    getDocs,
+    onSnapshot,
+    serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  /* ==================== PWA MANIFEST (INLINE) ==================== */
+  (function injectManifest() {
+    const manifest = {
+      name: "AFAD Arazi Koordinasyon Sistemi",
+      short_name: "AFAD Arazi",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#0f172a",
+      theme_color: "#0f172a",
+      lang: "tr"
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+    const link = document.createElement("link");
+    link.rel = "manifest";
+    link.href = URL.createObjectURL(blob);
+    document.head.appendChild(link);
+  })();
+
+  /* ==================== FIREBASE INIT ==================== */
+  const firebaseConfig = {
+    apiKey: "AIzaSyBJlCoA4x7ZkWWxtWI8pYQqFmA9Pd9nAFA",
+    authDomain: "afad-arazi-koordinasyon-9fd21.firebaseapp.com",
+    projectId: "afad-arazi-koordinasyon-9fd21",
+    storageBucket: "afad-arazi-koordinasyon-9fd21.firebasestorage.app",
+    messagingSenderId: "195763730710",
+    appId: "1:195763730710:web:26c1c53ceb976d18147837",
+    measurementId: "G-VKQK89HHHJ"
+  };
+
+  const fbApp = initializeApp(firebaseConfig);
+  const db = getFirestore(fbApp);
+
+  /* ==================== OFFLINE INDEXEDDB QUEUE ==================== */
+  const OFFLINE_DB_NAME = "AFAD_OFFLINE_DB_V1";
+  const OFFLINE_STORE = "queue";
+
+  function openOfflineDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(OFFLINE_DB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const idb = e.target.result;
+        if (!idb.objectStoreNames.contains(OFFLINE_STORE)) {
+          idb.createObjectStore(OFFLINE_STORE, { keyPath: "id", autoIncrement: true });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function queueOfflineItem(opId, subcollection, docId, data) {
+    const idb = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(OFFLINE_STORE, "readwrite");
+      tx.objectStore(OFFLINE_STORE).add({
+        opId,
+        subcollection,
+        docId: docId || null,
+        data,
+        createdAt: Date.now()
+      });
+      tx.oncomplete = () => {
+        updatePendingCounter();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function getOfflineQueue() {
+    const idb = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(OFFLINE_STORE, "readonly");
+      const req = tx.objectStore(OFFLINE_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function deleteOfflineItem(id) {
+    const idb = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(OFFLINE_STORE, "readwrite");
+      tx.objectStore(OFFLINE_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function updatePendingCounter() {
+    try {
+      const items = await getOfflineQueue();
+      const count = items.length;
+      const pill = document.getElementById("pillPending");
+      const btn = document.getElementById("btnSyncNow");
+      pill.textContent = `Bekleyen Nokta: ${count}`;
+      pill.classList.toggle("warn", count > 0);
+      btn.style.display = count > 0 ? "inline-flex" : "none";
+    } catch (_) {}
+  }
+
+  let syncing = false;
+  async function syncOfflineQueue(showToastOnDone = false) {
+    if (syncing || !navigator.onLine) return;
+    syncing = true;
+    try {
+      const items = await getOfflineQueue();
+      if (items.length === 0) {
+        syncing = false;
+        return;
+      }
+      let synced = 0;
+      for (const item of items) {
+        try {
+          const colRef = collection(db, "operations", item.opId, item.subcollection);
+          if (item.docId) {
+            await setDoc(doc(colRef, item.docId), item.data, { merge: true });
+          } else {
+            await addDoc(colRef, item.data);
+          }
+          await deleteOfflineItem(item.id);
+          synced++;
+        } catch (err) {
+          console.warn("Eşitleme bekletildi:", err);
+          break;
+        }
+      }
+      await updatePendingCounter();
+      if (showToastOnDone && synced > 0) {
+        showToast(`${synced} bekleyen kayıt sunucuya aktarıldı.`);
+      }
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function safeWrite(opId, subcollection, docId, data) {
+    if (!navigator.onLine) {
+      await queueOfflineItem(opId, subcollection, docId, data);
+      return { offline: true };
+    }
+    try {
+      const colRef = collection(db, "operations", opId, subcollection);
+      if (docId) {
+        await setDoc(doc(colRef, docId), data, { merge: true });
+      } else {
+        await addDoc(colRef, data);
+      }
+      return { offline: false };
+    } catch (err) {
+      await queueOfflineItem(opId, subcollection, docId, data);
+      return { offline: true };
+    }
+  }
+
+  /* ==================== ADMIN LOCAL VISIBILITY ==================== */
+  const ADMIN_VIS_KEY = "AFAD_ADMIN_LOCAL_VIS_V2";
+  function loadAdminVis() {
+    try {
+      const raw = localStorage.getItem(ADMIN_VIS_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {
+      showSectors: true,
+      showTracks: true,
+      showFindings: true,
+      hideCompletedSectors: false,
+      filterTeamId: "ALL"
+    };
+  }
+  function saveAdminVis(vis) {
+    try { localStorage.setItem(ADMIN_VIS_KEY, JSON.stringify(vis)); } catch (_) {}
+  }
+
+  /* ==================== GLOBAL STATE ==================== */
+  const state = {
+    role: null, // 'admin' | 'field'
+    opId: "",
+    userName: "",
+    teamId: "",
+    teamName: "",
+    teamColor: "#2563eb",
+    deviceId: localStorage.getItem("AFAD_DEVICE_ID") || ("dev_" + Math.random().toString(36).slice(2, 10)),
+    adminPin: "1234",
+    activeTab: "summary",
+    panelOpen: false,
+
+    teams: [],
+    sectors: [],
+    tracks: [],
+    findings: [],
+    alerts: [],
+
+    unsubscribers: [],
+    map: null,
+    layers: {
+      sectors: null,
+      tracks: null,
+      findings: null,
+      alerts: null,
+      drawing: null,
+      myPos: null
+    },
+
+    gpsActive: false,
+    gpsWatchId: null,
+    lastPos: null,
+    lastSentAt: 0,
+    lastSentLatLng: null,
+
+    drawingMode: false,
+    drawPoints: [],
+
+    adminVis: loadAdminVis()
+  };
+  localStorage.setItem("AFAD_DEVICE_ID", state.deviceId);
+
+  /* ==================== UI HELPERS ==================== */
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.display = "none"; }, 3200);
+  }
+
+  function showLoginError(msg) {
+    const el = document.getElementById("loginError");
+    if (!msg) {
+      el.style.display = "none";
+      return;
+    }
+    el.textContent = msg;
+    el.style.display = "block";
+  }
+
+  function sanitizeOpId(val) {
+    return (val || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  }
+
+  function formatTime(ts) {
+    if (!ts) return "-";
+    const d = typeof ts === "number" ? new Date(ts) : (ts.toDate ? ts.toDate() : new Date(ts));
+    return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+
+  function distanceMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (v) => (v * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function googleMapsUrl(lat, lng) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  }
+
+  /* ==================== LOGIN & TEAM LOADING ==================== */
+  let loginTeamsUnsub = null;
+
+  function listenTeamsForLogin(rawOpId) {
+    if (loginTeamsUnsub) {
+      loginTeamsUnsub();
+      loginTeamsUnsub = null;
+    }
+    const opId = sanitizeOpId(rawOpId);
+    const select = document.getElementById("teamSelect");
+    const hint = document.getElementById("teamLoadHint");
+
+    if (opId.length < 3) {
+      select.innerHTML = `<option value="">Önce en az 3 karakterli operasyon kodu girin</option>`;
+      hint.textContent = "Operasyon kodu en az 3 karakter olmalıdır.";
+      return;
+    }
+
+    select.innerHTML = `<option value="">Ekipler yükleniyor...</option>`;
+    const teamsRef = collection(db, "operations", opId, "teams");
+    loginTeamsUnsub = onSnapshot(teamsRef, (snap) => {
+      const teams = [];
+      snap.forEach((d) => teams.push({ id: d.id, ...d.data() }));
+      teams.sort((a, b) => (a.name || "").localeCompare(b.name || "", "tr"));
+
+      if (teams.length === 0) {
+        select.innerHTML = `<option value="">Bu operasyonda henüz ekip yok</option>`;
+        hint.textContent = "Yönetici panelinden ekip oluşturulduğunda burada otomatik görünür.";
+      } else {
+        select.innerHTML = `<option value="">Ekip seçin...</option>` +
+          teams.map((t) => `<option value="${escapeHtml(t.id)}" data-name="${escapeHtml(t.name)}" data-color="${escapeHtml(t.color || '#2563eb')}">${escapeHtml(t.name)}</option>`).join("");
+        hint.textContent = `${teams.length} ekip listelendi.`;
+      }
+    }, (err) => {
+      console.error(err);
+      select.innerHTML = `<option value="">Bağlantı kurulamadı</option>`;
+      hint.textContent = "İnternet bağlantınızı kontrol edin.";
+    });
+  }
+
+  let opInputTimer = null;
+  document.getElementById("opIdInput").addEventListener("input", (e) => {
+    clearTimeout(opInputTimer);
+    opInputTimer = setTimeout(() => listenTeamsForLogin(e.target.value), 350);
+  });
+
+  document.getElementById("tabField").addEventListener("click", () => {
+    document.getElementById("tabField").classList.add("active");
+    document.getElementById("tabAdmin").classList.remove("active");
+    document.getElementById("fieldForm").style.display = "block";
+    document.getElementById("adminForm").style.display = "none";
+    showLoginError("");
+  });
+
+  document.getElementById("tabAdmin").addEventListener("click", () => {
+    document.getElementById("tabAdmin").classList.add("active");
+    document.getElementById("tabField").classList.remove("active");
+    document.getElementById("adminForm").style.display = "block";
+    document.getElementById("fieldForm").style.display = "none";
+    showLoginError("");
+  });
+
+  document.getElementById("btnFieldLogin").addEventListener("click", () => {
+    showLoginError("");
+    const opId = sanitizeOpId(document.getElementById("opIdInput").value);
+    const userName = document.getElementById("userNameInput").value.trim();
+    const sel = document.getElementById("teamSelect");
+    const teamId = sel.value;
+
+    if (opId.length < 3) return showLoginError("Operasyon kodu en az 3 karakter olmalıdır.");
+    if (userName.length < 2) return showLoginError("Lütfen ad ve soyadınızı girin.");
+    if (!teamId) return showLoginError("Lütfen listeden bir ekip seçin.");
+
+    const opt = sel.options[sel.selectedIndex];
+    state.role = "field";
+    state.opId = opId;
+    state.userName = userName;
+    state.teamId = teamId;
+    state.teamName = opt.dataset.name || opt.textContent;
+    state.teamColor = opt.dataset.color || "#2563eb";
+
+    enterApp();
+  });
+
+  document.getElementById("btnAdminLogin").addEventListener("click", async () => {
+    showLoginError("");
+    const opId = sanitizeOpId(document.getElementById("opIdInput").value);
+    const pin = document.getElementById("adminPinInput").value.trim();
+
+    if (opId.length < 3) return showLoginError("Operasyon kodu en az 3 karakter olmalıdır.");
+
+    let expectedPin = "1234";
+    try {
+      const cfgSnap = await getDoc(doc(db, "operations", opId, "settings", "config"));
+      if (cfgSnap.exists() && cfgSnap.data().adminPin) {
+        expectedPin = String(cfgSnap.data().adminPin);
+      }
+    } catch (_) {}
+
+    if (pin !== expectedPin) {
+      return showLoginError("Yönetici şifresi hatalı.");
+    }
+
+    state.role = "admin";
+    state.opId = opId;
+    state.userName = "Yönetici";
+    state.teamId = "ADMIN";
+    state.teamName = "Komuta Merkezi";
+    state.adminPin = expectedPin;
+
+    // Operasyon üst belgesini kaydet
+    try {
+      await setDoc(doc(db, "operations", opId), {
+        opId,
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch (_) {}
+
+    enterApp();
+  });
+
+  /* ==================== ENTER / LOGOUT APP ==================== */
+  function enterApp() {
+    if (loginTeamsUnsub) {
+      loginTeamsUnsub();
+      loginTeamsUnsub = null;
+    }
+
+    document.getElementById("loginScreen").style.display = "none";
+    document.getElementById("appScreen").style.display = "flex";
+
+    const pillSession = document.getElementById("pillSession");
+    pillSession.textContent = state.role === "admin"
+      ? `${state.opId} • Yönetici`
+      : `${state.opId} • ${state.teamName} (${state.userName})`;
+
+    document.getElementById("btnSosHold").style.display = state.role === "field" ? "inline-flex" : "none";
+    document.getElementById("btnResolveSos").style.display = state.role === "admin" ? "inline-flex" : "none";
+
+    initMap();
+    setupTabs();
+    subscribeOperationData();
+    updateConnectionUI();
+    updatePendingCounter();
+    syncOfflineQueue(false);
+  }
+
+  function logoutApp() {
+    stopGpsTracking();
+    cancelDrawing();
+    state.unsubscribers.forEach((unsub) => {
+      try { unsub(); } catch (_) {}
+    });
+    state.unsubscribers = [];
+
+    state.teams = [];
+    state.sectors = [];
+    state.tracks = [];
+    state.findings = [];
+    state.alerts = [];
+
+    if (state.map) {
+      state.map.remove();
+      state.map = null;
+    }
+
+    state.panelOpen = false;
+    document.getElementById("sidePanel").classList.remove("open");
+    document.getElementById("sosBanner").style.display = "none";
+    document.getElementById("appScreen").style.display = "none";
+    document.getElementById("loginScreen").style.display = "flex";
+    listenTeamsForLogin(document.getElementById("opIdInput").value);
+    showToast("Oturum kapatıldı.");
+  }
+
+  document.getElementById("btnLogout").addEventListener("click", logoutApp);
+
+  /* ==================== MAP INITIALIZATION ==================== */
+  function initMap() {
+    if (state.map) return;
+
+    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    });
+    const satellite = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19,
+      attribution: "&copy; Esri"
+    });
+    const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+      maxZoom: 17,
+      attribution: "&copy; OpenTopoMap"
+    });
+
+    state.map = L.map("map", {
+      center: [40.7654, 30.3948],
+      zoom: 12,
+      layers: [osm],
+      zoomControl: false
+    });
+
+    L.control.zoom({ position: "bottomright" }).addTo(state.map);
+    L.control.layers({
+      "Sokak Haritası": osm,
+      "Uydu Görüntüsü": satellite,
+      "Topoğrafik": topo
+    }, null, { position: "topright" }).addTo(state.map);
+
+    state.layers.sectors = L.layerGroup().addTo(state.map);
+    state.layers.tracks = L.layerGroup().addTo(state.map);
+    state.layers.findings = L.layerGroup().addTo(state.map);
+    state.layers.alerts = L.layerGroup().addTo(state.map);
+    state.layers.drawing = L.layerGroup().addTo(state.map);
+    state.layers.myPos = L.layerGroup().addTo(state.map);
+
+    state.map.on("click", (e) => {
+      if (state.drawingMode) {
+        state.drawPoints.push([e.latlng.lat, e.latlng.lng]);
+        renderDrawingPreview();
+      }
+    });
+
+    setTimeout(() => state.map && state.map.invalidateSize(), 250);
+  }
+
+  /* ==================== FIRESTORE SUBSCRIPTIONS ==================== */
+  function subscribeOperationData() {
+    const op = state.opId;
+
+    const unsubTeams = onSnapshot(collection(db, "operations", op, "teams"), (snap) => {
+      state.teams = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || "").localeCompare(b.name || "", "tr"));
+      renderAllMapLayers();
+      renderPanelContent();
+    });
+
+    const unsubSectors = onSnapshot(collection(db, "operations", op, "sectors"), (snap) => {
+      state.sectors = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || "").localeCompare(b.name || "", "tr"));
+      renderSectorsLayer();
+      renderPanelContent();
+    });
+
+    const unsubTracks = onSnapshot(collection(db, "operations", op, "tracks"), (snap) => {
+      state.tracks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderTracksLayer();
+      renderPanelContent();
+    });
+
+    const unsubFindings = onSnapshot(collection(db, "operations", op, "findings"), (snap) => {
+      state.findings = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      renderFindingsLayer();
+      renderPanelContent();
+    });
+
+    const unsubAlerts = onSnapshot(collection(db, "operations", op, "alerts"), (snap) => {
+      state.alerts = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      renderAlertsLayer();
+      updateSosBanner();
+      renderPanelContent();
+    });
+
+    state.unsubscribers.push(unsubTeams, unsubSectors, unsubTracks, unsubFindings, unsubAlerts);
+  }
+
+  /* ==================== MAP RENDERING ==================== */
+  function renderAllMapLayers() {
+    renderSectorsLayer();
+    renderTracksLayer();
+    renderFindingsLayer();
+    renderAlertsLayer();
+  }
+
+  function renderSectorsLayer() {
+    if (!state.layers.sectors) return;
+    state.layers.sectors.clearLayers();
+    if (state.role === "admin" && !state.adminVis.showSectors) return;
+
+    state.sectors.forEach((sec) => {
+      if (!Array.isArray(sec.points) || sec.points.length < 3) return;
+      if (state.role === "admin") {
+        if (state.adminVis.hideCompletedSectors && sec.status === "Tamamlandı") return;
+        if (state.adminVis.filterTeamId !== "ALL" && sec.teamId !== state.adminVis.filterTeamId) return;
+      }
+
+      const team = state.teams.find((t) => t.id === sec.teamId);
+      const color = sec.color || (team ? team.color : "#3b82f6");
+      const latlngs = sec.points.map((p) => [p.lat, p.lng]);
+
+      const poly = L.polygon(latlngs, {
+        color,
+        weight: 2.5,
+        fillColor: color,
+        fillOpacity: sec.status === "Tamamlandı" ? 0.12 : 0.24
+      });
+
+      const teamLabel = team ? team.name : "Atanmadı";
+      poly.bindPopup(`
+        <strong>${escapeHtml(sec.name)}</strong><br/>
+        Durum: <b>${escapeHtml(sec.status || "Bekliyor")}</b><br/>
+        Ekip: ${escapeHtml(teamLabel)}
+      `);
+      poly.addTo(state.layers.sectors);
+    });
+  }
+
+  function renderTracksLayer() {
+    if (!state.layers.tracks) return;
+    state.layers.tracks.clearLayers();
+    if (state.role === "admin" && !state.adminVis.showTracks) return;
+
+    state.tracks.forEach((tr) => {
+      if (state.role === "admin" && state.adminVis.filterTeamId !== "ALL" && tr.teamId !== state.adminVis.filterTeamId) {
+        return;
+      }
+      const team = state.teams.find((t) => t.id === tr.teamId);
+      const color = tr.teamColor || (team ? team.color : "#38bdf8");
+      const pts = Array.isArray(tr.points) ? tr.points : [];
+
+      if (pts.length >= 2) {
+        const line = L.polyline(pts.map((p) => [p.lat, p.lng]), {
+          color,
+          weight: 3,
+          opacity: 0.85
+        });
+        line.addTo(state.layers.tracks);
+      }
+
+      if (typeof tr.lat === "number" && typeof tr.lng === "number") {
+        const marker = L.circleMarker([tr.lat, tr.lng], {
+          radius: 7,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: color,
+          fillOpacity: 1
+        });
+        marker.bindPopup(`
+          <strong>${escapeHtml(tr.userName || "Personel")}</strong><br/>
+          Ekip: ${escapeHtml(tr.teamName || (team ? team.name : "-"))}<br/>
+          Son Güncelleme: ${formatTime(tr.updatedAt)}<br/>
+          <a href="${googleMapsUrl(tr.lat, tr.lng)}" target="_blank" rel="noopener" style="color:#60a5fa;">Haritada Yol Tarifi</a>
+        `);
+        marker.addTo(state.layers.tracks);
+      }
+    });
+  }
+
+  function renderFindingsLayer() {
+    if (!state.layers.findings) return;
+    state.layers.findings.clearLayers();
+    if (state.role === "admin" && !state.adminVis.showFindings) return;
+
+    state.findings.forEach((f) => {
+      if (typeof f.lat !== "number" || typeof f.lng !== "number") return;
+      if (state.role === "admin" && state.adminVis.filterTeamId !== "ALL" && f.teamId !== state.adminVis.filterTeamId) {
+        return;
+      }
+
+      const color = f.type === "Kayıp / Yaralı" ? "#ef4444" : (f.type === "Tehlike / Engel" ? "#f97316" : "#eab308");
+      const marker = L.circleMarker([f.lat, f.lng], {
+        radius: 8,
+        color: "#0f172a",
+        weight: 2,
+        fillColor: color,
+        fillOpacity: 0.95
+      });
+
+      marker.bindPopup(`
+        <strong>${escapeHtml(f.type || "Bulgu")}</strong><br/>
+        ${escapeHtml(f.note || "-")}<br/>
+        <span style="color:#94a3b8;">${escapeHtml(f.teamName || "")} • ${escapeHtml(f.userName || "")} (${formatTime(f.createdAt)})</span><br/>
+        <a href="${googleMapsUrl(f.lat, f.lng)}" target="_blank" rel="noopener" style="color:#60a5fa;">Haritada Yol Tarifi</a>
+      `);
+      marker.addTo(state.layers.findings);
+    });
+  }
+
+  function renderAlertsLayer() {
+    if (!state.layers.alerts) return;
+    state.layers.alerts.clearLayers();
+
+    state.alerts.filter((a) => a.status === "active").forEach((a) => {
+      if (typeof a.lat !== "number" || typeof a.lng !== "number") return;
+      const pulse = L.circleMarker([a.lat, a.lng], {
+        radius: 13,
+        color: "#fecaca",
+        weight: 3,
+        fillColor: "#dc2626",
+        fillOpacity: 0.85
+      });
+      pulse.bindPopup(`
+        <strong style="color:#fca5a5;">ACİL YARDIM ÇAĞRISI</strong><br/>
+        Personel: ${escapeHtml(a.userName || "-")}<br/>
+        Ekip: ${escapeHtml(a.teamName || "-")}<br/>
+        Saat: ${formatTime(a.createdAt)}<br/>
+        <a href="${googleMapsUrl(a.lat, a.lng)}" target="_blank" rel="noopener" style="color:#60a5fa;">Hemen Yol Tarifi Aç</a>
+      `);
+      pulse.addTo(state.layers.alerts);
+    });
+  }
+
+  function updateSosBanner() {
+    const active = state.alerts.find((a) => a.status === "active");
+    const banner = document.getElementById("sosBanner");
+    if (!active) {
+      banner.style.display = "none";
+      return;
+    }
+    banner.style.display = "block";
+    document.getElementById("sosBannerText").textContent =
+      `ACİL YARDIM: ${active.userName || "Personel"} (${active.teamName || "-"}) • ${formatTime(active.createdAt)}`;
+  }
+
+  document.getElementById("btnFocusSos").addEventListener("click", () => {
+    const active = state.alerts.find((a) => a.status === "active");
+    if (active && typeof active.lat === "number" && state.map) {
+      state.map.setView([active.lat, active.lng], 17);
+    }
+  });
+
+  document.getElementById("btnResolveSos").addEventListener("click", async () => {
+    const active = state.alerts.find((a) => a.status === "active");
+    if (!active) return;
+    try {
+      await updateDoc(doc(db, "operations", state.opId, "alerts", active.id), {
+        status: "resolved",
+        resolvedAt: Date.now()
+      });
+      showToast("Acil yardım çağrısı çözüldü olarak işaretlendi.");
+    } catch (err) {
+      showToast("Güncelleme başarısız oldu.");
+    }
+  });
+
+  /* ==================== GPS TRACKING ==================== */
+  function toggleGpsTracking() {
+    if (state.gpsActive) {
+      stopGpsTracking();
+    } else {
+      startGpsTracking();
+    }
+  }
+
+  function startGpsTracking() {
+    if (!navigator.geolocation) {
+      return showToast("Bu cihazda konum servisi desteklenmiyor.");
+    }
+    state.gpsActive = true;
+    document.getElementById("btnToggleGps").textContent = "GPS Durdur";
+    document.getElementById("btnToggleGps").classList.remove("btn-success");
+    document.getElementById("btnToggleGps").classList.add("btn-danger");
+    document.getElementById("pillGps").textContent = "GPS: Aranıyor...";
+
+    state.gpsWatchId = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy || 0);
+        state.lastPos = { lat, lng, acc, ts: Date.now() };
+
+        const pill = document.getElementById("pillGps");
+        pill.textContent = `GPS: Aktif (±${acc}m)`;
+        pill.classList.add("ok");
+
+        if (state.layers.myPos) {
+          state.layers.myPos.clearLayers();
+          L.circleMarker([lat, lng], {
+            radius: 6,
+            color: "#fff",
+            weight: 2,
+            fillColor: "#22c55e",
+            fillOpacity: 1
+          }).addTo(state.layers.myPos);
+        }
+
+        const now = Date.now();
+        const moved = state.lastSentLatLng
+          ? distanceMeters(state.lastSentLatLng.lat, state.lastSentLatLng.lng, lat, lng)
+          : 999;
+
+        if (now - state.lastSentAt >= 7000 && moved >= 5) {
+          state.lastSentAt = now;
+          state.lastSentLatLng = { lat, lng };
+          await sendTrackPoint(lat, lng, acc);
+        }
+      },
+      (err) => {
+        document.getElementById("pillGps").textContent = "GPS: İzin/Sinyal Yok";
+        document.getElementById("pillGps").classList.remove("ok");
+        showToast("Konum alınamadı. Lütfen konum iznini kontrol edin.");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+  }
+
+  function stopGpsTracking() {
+    if (state.gpsWatchId !== null) {
+      navigator.geolocation.clearWatch(state.gpsWatchId);
+      state.gpsWatchId = null;
+    }
+    state.gpsActive = false;
+    const btn = document.getElementById("btnToggleGps");
+    btn.textContent = "GPS Başlat";
+    btn.classList.remove("btn-danger");
+    btn.classList.add("btn-success");
+    const pill = document.getElementById("pillGps");
+    pill.textContent = "GPS: Kapalı";
+    pill.classList.remove("ok");
+  }
+
+  async function sendTrackPoint(lat, lng, acc) {
+    const existing = state.tracks.find((t) => t.id === state.deviceId);
+    const prevPoints = existing && Array.isArray(existing.points) ? existing.points.slice(-199) : [];
+    prevPoints.push({ lat, lng, ts: Date.now() });
+
+    const payload = {
+      deviceId: state.deviceId,
+      userName: state.userName,
+      teamId: state.teamId,
+      teamName: state.teamName,
+      teamColor: state.teamColor,
+      lat,
+      lng,
+      accuracy: acc,
+      points: prevPoints,
+      updatedAt: Date.now()
+    };
+
+    await safeWrite(state.opId, "tracks", state.deviceId, payload);
+  }
+
+  document.getElementById("btnToggleGps").addEventListener("click", toggleGpsTracking);
+
+  document.getElementById("btnCenterMe").addEventListener("click", () => {
+    if (state.lastPos && state.map) {
+      state.map.setView([state.lastPos.lat, state.lastPos.lng], 16);
+      return;
+    }
+    if (!navigator.geolocation) return showToast("Konum servisi desteklenmiyor.");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        state.lastPos = { lat: latitude, lng: longitude, acc: Math.round(pos.coords.accuracy || 0), ts: Date.now() };
+        if (state.map) state.map.setView([latitude, longitude], 16);
+      },
+      () => showToast("Mevcut konum alınamadı."),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
+
+  /* ==================== 5-SECOND HOLD SOS ==================== */
+  let sosInterval = null;
+  let sosStartTime = 0;
+  const SOS_HOLD_MS = 5000;
+
+  function startSosHold(e) {
+    e.preventDefault();
+    if (sosInterval) return;
+    sosStartTime = Date.now();
+    const prog = document.getElementById("sosProgress");
+    const lbl = document.getElementById("sosLabel");
+
+    sosInterval = setInterval(() => {
+      const elapsed = Date.now() - sosStartTime;
+      const pct = Math.min(100, (elapsed / SOS_HOLD_MS) * 100);
+      const rem = Math.max(0, Math.ceil((SOS_HOLD_MS - elapsed) / 1000));
+      prog.style.width = pct + "%";
+      lbl.textContent = `BASILI TUTUN (${rem} sn)`;
+
+      if (elapsed >= SOS_HOLD_MS) {
+        cancelSosHold();
+        triggerSosAlert();
+      }
+    }, 60);
+  }
+
+  function cancelSosHold() {
+    if (sosInterval) {
+      clearInterval(sosInterval);
+      sosInterval = null;
+    }
+    document.getElementById("sosProgress").style.width = "0%";
+    document.getElementById("sosLabel").textContent = "ACİL YARDIM (5 sn Basılı Tut)";
+  }
+
+  async function triggerSosAlert() {
+    const center = state.lastPos
+      ? { lat: state.lastPos.lat, lng: state.lastPos.lng }
+      : (state.map ? state.map.getCenter() : { lat: 0, lng: 0 });
+
+    const payload = {
+      userName: state.userName,
+      teamId: state.teamId,
+      teamName: state.teamName,
+      lat: center.lat,
+      lng: center.lng,
+      status: "active",
+      createdAt: Date.now()
+    };
+
+    const res = await safeWrite(state.opId, "alerts", null, payload);
+    showToast(res.offline
+      ? "İnternet yok: Acil yardım çağrısı kuyruğa alındı, bağlantı gelince iletilecek."
+      : "ACİL YARDIM ÇAĞRISI komuta merkezine iletildi!");
+  }
+
+  const btnSos = document.getElementById("btnSosHold");
+  btnSos.addEventListener("pointerdown", startSosHold);
+  btnSos.addEventListener("pointerup", cancelSosHold);
+  btnSos.addEventListener("pointerleave", cancelSosHold);
+  btnSos.addEventListener("pointercancel", cancelSosHold);
+
+  /* ==================== FINDINGS MODAL ==================== */
+  document.getElementById("btnAddFinding").addEventListener("click", () => {
+    const pos = state.lastPos
+      ? `Mevcut GPS: ${state.lastPos.lat.toFixed(5)}, ${state.lastPos.lng.toFixed(5)}`
+      : (state.map ? `Harita Merkezi: ${state.map.getCenter().lat.toFixed(5)}, ${state.map.getCenter().lng.toFixed(5)}` : "-");
+    document.getElementById("findingCoordInfo").textContent = pos;
+    document.getElementById("findingNote").value = "";
+    document.getElementById("findingModal").classList.add("open");
+  });
+
+  document.getElementById("btnCloseFinding").addEventListener("click", () => {
+    document.getElementById("findingModal").classList.remove("open");
+  });
+
+  document.getElementById("btnSaveFinding").addEventListener("click", async () => {
+    const type = document.getElementById("findingType").value;
+    const note = document.getElementById("findingNote").value.trim();
+    const pos = state.lastPos || (state.map ? state.map.getCenter() : null);
+    if (!pos) return showToast("Konum belirlenemedi.");
+
+    const payload = {
+      type,
+      note: note || "Not girilmedi",
+      lat: pos.lat,
+      lng: pos.lng,
+      userName: state.userName,
+      teamId: state.teamId,
+      teamName: state.teamName,
+      createdAt: Date.now()
+    };
+
+    const res = await safeWrite(state.opId, "findings", null, payload);
+    document.getElementById("findingModal").classList.remove("open");
+    showToast(res.offline ? "Bulgu çevrim dışı kuyruğa kaydedildi." : "Bulgu haritaya eklendi.");
+  });
+
+  /* ==================== SECTOR DRAWING (ADMIN) ==================== */
+  function startDrawingSector() {
+    state.drawingMode = true;
+    state.drawPoints = [];
+    closePanel();
+    document.getElementById("drawBanner").style.display = "flex";
+    renderDrawingPreview();
+  }
+
+  function renderDrawingPreview() {
+    if (!state.layers.drawing) return;
+    state.layers.drawing.clearLayers();
+    state.drawPoints.forEach((p, idx) => {
+      L.circleMarker(p, {
+        radius: 6,
+        color: "#fff",
+        weight: 2,
+        fillColor: "#2563eb",
+        fillOpacity: 1
+      }).bindTooltip(`${idx + 1}`, { permanent: true, direction: "top" }).addTo(state.layers.drawing);
+    });
+    if (state.drawPoints.length >= 2) {
+      L.polygon(state.drawPoints, {
+        color: "#60a5fa",
+        dashArray: "6,6",
+        fillOpacity: 0.2
+      }).addTo(state.layers.drawing);
+    }
+    document.getElementById("drawBannerText").textContent =
+      `İşaretlenen köşe: ${state.drawPoints.length} (Kaydetmek için en az 3 köşe)`;
+  }
+
+  function cancelDrawing() {
+    state.drawingMode = false;
+    state.drawPoints = [];
+    if (state.layers.drawing) state.layers.drawing.clearLayers();
+    document.getElementById("drawBanner").style.display = "none";
+  }
+
+  document.getElementById("btnUndoDraw").addEventListener("click", () => {
+    state.drawPoints.pop();
+    renderDrawingPreview();
+  });
+
+  document.getElementById("btnCancelDraw").addEventListener("click", cancelDrawing);
+
+  document.getElementById("btnFinishDraw").addEventListener("click", () => {
+    if (state.drawPoints.length < 3) {
+      return showToast("Sektör oluşturmak için haritada en az 3 nokta işaretleyin.");
+    }
+    const sel = document.getElementById("sectorTeamSelect");
+    sel.innerHTML = `<option value="">Ekip atanmadı</option>` +
+      state.teams.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
+    document.getElementById("sectorNameInput").value = `Sektör ${state.sectors.length + 1}`;
+    document.getElementById("sectorModal").classList.add("open");
+  });
+
+  document.getElementById("btnCloseSector").addEventListener("click", () => {
+    document.getElementById("sectorModal").classList.remove("open");
+  });
+
+  document.getElementById("btnSaveSector").addEventListener("click", async () => {
+    const name = document.getElementById("sectorNameInput").value.trim();
+    if (!name) return showToast("Sektör adı girin.");
+    const teamId = document.getElementById("sectorTeamSelect").value;
+    const status = document.getElementById("sectorStatusSelect").value;
+    const color = document.getElementById("sectorColorInput").value;
+
+    const payload = {
+      name,
+      teamId,
+      status,
+      color,
+      points: state.drawPoints.map((p) => ({ lat: p[0], lng: p[1] })),
+      createdAt: Date.now()
+    };
+
+    await safeWrite(state.opId, "sectors", null, payload);
+    document.getElementById("sectorModal").classList.remove("open");
+    cancelDrawing();
+    showToast("Sektör kaydedildi.");
+  });
+
+  /* ==================== SIDE PANEL & TABS ==================== */
+  function togglePanel() {
+    state.panelOpen = !state.panelOpen;
+    document.getElementById("sidePanel").classList.toggle("open", state.panelOpen);
+    if (state.panelOpen) renderPanelContent();
+  }
+  function closePanel() {
+    state.panelOpen = false;
+    document.getElementById("sidePanel").classList.remove("open");
+  }
+  document.getElementById("btnTogglePanel").addEventListener("click", togglePanel);
+
+  function setupTabs() {
+    const tabs = state.role === "admin"
+      ? [
+          { id: "summary", label: "Özet" },
+          { id: "teams", label: "Ekipler" },
+          { id: "sectors", label: "Sektörler" },
+          { id: "findings", label: "Bulgular" },
+          { id: "filter", label: "Görünüm" }
+        ]
+      : [
+          { id: "summary", label: "Görevim" },
+          { id: "sectors", label: "Sektörler" },
+          { id: "findings", label: "Bulgular" }
+        ];
+
+    state.activeTab = tabs[0].id;
+    const container = document.getElementById("panelTabs");
+    container.innerHTML = tabs.map((t) =>
+      `<button type="button" class="panel-tab ${t.id === state.activeTab ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`
+    ).join("");
+
+    container.querySelectorAll(".panel-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeTab = btn.dataset.tab;
+        container.querySelectorAll(".panel-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.activeTab));
+        renderPanelContent();
+      });
+    });
+  }
+
+  function renderPanelContent() {
+    if (!state.panelOpen) return;
+    const body = document.getElementById("panelBody");
+
+    if (state.activeTab === "summary") {
+      const mySectors = state.sectors.filter((s) => s.teamId === state.teamId);
+      const activeAlerts = state.alerts.filter((a) => a.status === "active").length;
+      body.innerHTML = `
+        <div class="section-box">
+          <div class="section-title">Operasyon Bilgisi</div>
+          <div class="item-meta">
+            <b>Operasyon Kodu:</b> ${escapeHtml(state.opId)}<br/>
+            <b>Kullanıcı:</b> ${escapeHtml(state.userName)} (${state.role === "admin" ? "Yönetici" : escapeHtml(state.teamName)})<br/>
+            <b>Toplam Ekip:</b> ${state.teams.length} • <b>Sektör:</b> ${state.sectors.length}<br/>
+            <b>Aktif Personel İzi:</b> ${state.tracks.length} • <b>Bulgu:</b> ${state.findings.length}<br/>
+            <b>Aktif Acil Çağrı:</b> ${activeAlerts}
+          </div>
+        </div>
+        ${state.role === "field" ? `
+          <div class="section-box">
+            <div class="section-title">Ekibime Atanan Sektörler (${mySectors.length})</div>
+            ${mySectors.length === 0 ? `<div class="item-meta">Henüz ekibinize atanmış sektör yok.</div>` :
+              mySectors.map((s) => `
+                <div class="list-item">
+                  <div class="list-item-head">
+                    <span class="item-title"><span class="color-dot" style="background:${escapeHtml(s.color || '#3b82f6')}"></span>${escapeHtml(s.name)}</span>
+                    <span class="badge">${escapeHtml(s.status || "Bekliyor")}</span>
+                  </div>
+                  <div class="item-actions">
+                    <button type="button" class="btn btn-secondary btn-sm" data-focus-sector="${escapeHtml(s.id)}">Haritada Göster</button>
+                  </div>
+                </div>
+              `).join("")}
+          </div>
+        ` : `
+          <div class="section-box">
+            <div class="section-title">Yönetici İşlemleri</div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <button type="button" class="btn btn-block" id="btnStartDrawFromSummary">Haritada Yeni Sektör Çiz</button>
+              <button type="button" class="btn btn-secondary btn-block" id="btnExportGeoJson">Operasyon Verisini İndir (JSON)</button>
+            </div>
+          </div>
+        `}
+      `;
+
+      const drawBtn = document.getElementById("btnStartDrawFromSummary");
+      if (drawBtn) drawBtn.addEventListener("click", startDrawingSector);
+
+      const expBtn = document.getElementById("btnExportGeoJson");
+      if (expBtn) expBtn.addEventListener("click", exportOperationJson);
+
+      body.querySelectorAll("[data-focus-sector]").forEach((btn) => {
+        btn.addEventListener("click", () => focusSector(btn.dataset.focusSector));
+      });
+      return;
+    }
+
+    if (state.activeTab === "teams" && state.role === "admin") {
+      body.innerHTML = `
+        <div class="section-box">
+          <div class="section-title">Yeni Ekip Oluştur</div>
+          <div class="field">
+            <label for="newTeamName">Ekip Adı</label>
+            <input type="text" id="newTeamName" class="input" placeholder="Örn: Alfa Ekibi" />
+          </div>
+          <div class="field">
+            <label for="newTeamColor">Ekip Rengi</label>
+            <input type="color" id="newTeamColor" class="input" value="#2563eb" style="height:40px; padding:4px;" />
+          </div>
+          <button type="button" class="btn btn-block" id="btnCreateTeam">Ekip Ekle</button>
+        </div>
+        <div class="section-box">
+          <div class="section-title">Kayıtlı Ekipler (${state.teams.length})</div>
+          ${state.teams.length === 0 ? `<div class="item-meta">Henüz ekip eklenmedi.</div>` :
+            state.teams.map((t) => {
+              const memberCount = state.tracks.filter((tr) => tr.teamId === t.id).length;
+              return `
+                <div class="list-item">
+                  <div class="list-item-head">
+                    <span class="item-title"><span class="color-dot" style="background:${escapeHtml(t.color || '#2563eb')}"></span>${escapeHtml(t.name)}</span>
+                    <span class="badge">${memberCount} iz</span>
+                  </div>
+                  <div class="item-actions">
+                    <button type="button" class="btn btn-danger btn-sm" data-del-team="${escapeHtml(t.id)}">Sil</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+        </div>
+      `;
+
+      document.getElementById("btnCreateTeam").addEventListener("click", async () => {
+        const name = document.getElementById("newTeamName").value.trim();
+        const color = document.getElementById("newTeamColor").value;
+        if (!name) return showToast("Ekip adı girin.");
+        await safeWrite(state.opId, "teams", null, { name, color, createdAt: Date.now() });
+        document.getElementById("newTeamName").value = "";
+        showToast("Ekip oluşturuldu.");
+      });
+
+      body.querySelectorAll("[data-del-team]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await deleteDoc(doc(db, "operations", state.opId, "teams", btn.dataset.delTeam));
+          showToast("Ekip silindi.");
+        });
+      });
+      return;
+    }
+
+    if (state.activeTab === "sectors") {
+      body.innerHTML = `
+        ${state.role === "admin" ? `
+          <div class="section-box">
+            <button type="button" class="btn btn-block" id="btnDrawNewSector">Haritada Yeni Sektör Çiz</button>
+          </div>
+        ` : ""}
+        <div class="section-box">
+          <div class="section-title">Sektörler (${state.sectors.length})</div>
+          ${state.sectors.length === 0 ? `<div class="item-meta">Henüz sektör tanımlanmadı.</div>` :
+            state.sectors.map((s) => {
+              const team = state.teams.find((t) => t.id === s.teamId);
+              const badgeCls = s.status === "Tamamlandı" ? "badge-tamamlandi" : (s.status === "Taranıyor" ? "badge-taraniyor" : "badge-bekliyor");
+              return `
+                <div class="list-item">
+                  <div class="list-item-head">
+                    <span class="item-title"><span class="color-dot" style="background:${escapeHtml(s.color || '#3b82f6')}"></span>${escapeHtml(s.name)}</span>
+                    <span class="badge ${badgeCls}">${escapeHtml(s.status || "Bekliyor")}</span>
+                  </div>
+                  <div class="item-meta">Ekip: ${escapeHtml(team ? team.name : "Atanmadı")}</div>
+                  <div class="item-actions">
+                    <button type="button" class="btn btn-secondary btn-sm" data-focus-sector="${escapeHtml(s.id)}">Odakla</button>
+                    ${state.role === "admin" ? `
+                      <select class="select" style="width:auto; padding:4px 8px; font-size:11px;" data-status-sector="${escapeHtml(s.id)}">
+                        <option value="Bekliyor" ${s.status === "Bekliyor" ? "selected" : ""}>Bekliyor</option>
+                        <option value="Taranıyor" ${s.status === "Taranıyor" ? "selected" : ""}>Taranıyor</option>
+                        <option value="Tamamlandı" ${s.status === "Tamamlandı" ? "selected" : ""}>Tamamlandı</option>
+                      </select>
+                      <button type="button" class="btn btn-danger btn-sm" data-del-sector="${escapeHtml(s.id)}">Sil</button>
+                    ` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+        </div>
+      `;
+
+      const drawBtn = document.getElementById("btnDrawNewSector");
+      if (drawBtn) drawBtn.addEventListener("click", startDrawingSector);
+
+      body.querySelectorAll("[data-focus-sector]").forEach((btn) => {
+        btn.addEventListener("click", () => focusSector(btn.dataset.focusSector));
+      });
+      body.querySelectorAll("[data-status-sector]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          await updateDoc(doc(db, "operations", state.opId, "sectors", sel.dataset.statusSector), {
+            status: sel.value
+          });
+          showToast("Sektör durumu güncellendi.");
+        });
+      });
+      body.querySelectorAll("[data-del-sector]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await deleteDoc(doc(db, "operations", state.opId, "sectors", btn.dataset.delSector));
+          showToast("Sektör silindi.");
+        });
+      });
+      return;
+    }
+
+    if (state.activeTab === "findings") {
+      body.innerHTML = `
+        <div class="section-box">
+          <div class="section-title">Saha Bulguları (${state.findings.length})</div>
+          ${state.findings.length === 0 ? `<div class="item-meta">Henüz bulgu kaydedilmedi.</div>` :
+            state.findings.map((f) => `
+              <div class="list-item">
+                <div class="list-item-head">
+                  <span class="item-title">${escapeHtml(f.type || "Bulgu")}</span>
+                  <span class="badge">${formatTime(f.createdAt)}</span>
+                </div>
+                <div class="item-meta">
+                  ${escapeHtml(f.note || "-")}<br/>
+                  ${escapeHtml(f.teamName || "")} • ${escapeHtml(f.userName || "")}
+                </div>
+                <div class="item-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-focus-finding="${f.lat},${f.lng}">Haritada Göster</button>
+                  <a class="btn btn-secondary btn-sm" style="text-decoration:none;" href="${googleMapsUrl(f.lat, f.lng)}" target="_blank" rel="noopener">Yol Tarifi</a>
+                  ${state.role === "admin" ? `<button type="button" class="btn btn-danger btn-sm" data-del-finding="${escapeHtml(f.id)}">Sil</button>` : ""}
+                </div>
+              </div>
+            `).join("")}
+        </div>
+      `;
+
+      body.querySelectorAll("[data-focus-finding]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const [lat, lng] = btn.dataset.focusFinding.split(",").map(Number);
+          if (state.map) state.map.setView([lat, lng], 17);
+          closePanel();
+        });
+      });
+      body.querySelectorAll("[data-del-finding]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await deleteDoc(doc(db, "operations", state.opId, "findings", btn.dataset.delFinding));
+          showToast("Bulgu silindi.");
+        });
+      });
+      return;
+    }
+
+    if (state.activeTab === "filter" && state.role === "admin") {
+      const v = state.adminVis;
+      body.innerHTML = `
+        <div class="section-box">
+          <div class="section-title">Yönetici Yerel Görünüm Filtresi</div>
+          <div class="status-note" style="margin-bottom:10px;">Bu ayarlar yalnızca sizin ekranınızı etkiler, saha cihazlarını değiştirmez.</div>
+          <label class="check-row">
+            <span>Sektörleri Göster</span>
+            <input type="checkbox" id="visSectors" ${v.showSectors ? "checked" : ""} />
+          </label>
+          <label class="check-row">
+            <span>Canlı İzleri Göster</span>
+            <input type="checkbox" id="visTracks" ${v.showTracks ? "checked" : ""} />
+          </label>
+          <label class="check-row">
+            <span>Bulguları Göster</span>
+            <input type="checkbox" id="visFindings" ${v.showFindings ? "checked" : ""} />
+          </label>
+          <label class="check-row">
+            <span>Tamamlanan Sektörleri Gizle</span>
+            <input type="checkbox" id="visHideDone" ${v.hideCompletedSectors ? "checked" : ""} />
+          </label>
+          <div class="field" style="margin-top:10px;">
+            <label for="visTeamFilter">Ekip Filtresi</label>
+            <select id="visTeamFilter" class="select">
+              <option value="ALL" ${v.filterTeamId === "ALL" ? "selected" : ""}>Tüm Ekipler</option>
+              ${state.teams.map((t) => `<option value="${escapeHtml(t.id)}" ${v.filterTeamId === t.id ? "selected" : ""}>${escapeHtml(t.name)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+      `;
+
+      const applyVis = () => {
+        state.adminVis = {
+          showSectors: document.getElementById("visSectors").checked,
+          showTracks: document.getElementById("visTracks").checked,
+          showFindings: document.getElementById("visFindings").checked,
+          hideCompletedSectors: document.getElementById("visHideDone").checked,
+          filterTeamId: document.getElementById("visTeamFilter").value
+        };
+        saveAdminVis(state.adminVis);
+        renderAllMapLayers();
+      };
+
+      ["visSectors", "visTracks", "visFindings", "visHideDone", "visTeamFilter"].forEach((id) => {
+        document.getElementById(id).addEventListener("change", applyVis);
+      });
+    }
+  }
+
+  function focusSector(sectorId) {
+    const sec = state.sectors.find((s) => s.id === sectorId);
+    if (!sec || !Array.isArray(sec.points) || sec.points.length < 3 || !state.map) return;
+    const bounds = L.latLngBounds(sec.points.map((p) => [p.lat, p.lng]));
+    state.map.fitBounds(bounds, { padding: [30, 30] });
+    closePanel();
+  }
+
+  function exportOperationJson() {
+    const data = {
+      opId: state.opId,
+      exportedAt: new Date().toISOString(),
+      teams: state.teams,
+      sectors: state.sectors,
+      tracks: state.tracks,
+      findings: state.findings,
+      alerts: state.alerts
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.opId}_rapor.json`;
+    a.click();
+    showToast("Operasyon raporu indirildi.");
+  }
+
+  /* ==================== CONNECTIVITY & SYNC EVENTS ==================== */
+  function updateConnectionUI() {
+    const dot = document.getElementById("connDot");
+    if (dot) dot.classList.toggle("offline", !navigator.onLine);
+  }
+
+  window.addEventListener("online", () => {
+    updateConnectionUI();
+    showToast("İnternet bağlantısı geri geldi, bekleyen veriler eşitleniyor...");
+    syncOfflineQueue(true);
+  });
+
+  window.addEventListener("offline", () => {
+    updateConnectionUI();
+    showToast("Bağlantı kesildi. Veriler cihazda güvenle saklanacak.");
+  });
+
+  document.getElementById("btnSyncNow").addEventListener("click", () => {
+    if (!navigator.onLine) return showToast("Eşitleme için internet bağlantısı gerekiyor.");
+    syncOfflineQueue(true);
+  });
+
+  // İlk açılışta varsayılan operasyon kodu için ekipleri dinle
+  listenTeamsForLogin(document.getElementById("opIdInput").value);
+</script>
+</body>
+</html>
