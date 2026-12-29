@@ -299,11 +299,7 @@
         <span id="signal-text">Çevrim içi</span>
       </button>
 
-      <button id="btn-sim" onclick="toggleSimulation()" class="hidden btn btn-green !py-1 !px-2 !text-[10px]">
-        <span id="sim-dot" class="hidden w-1.5 h-1.5 rounded-full bg-white pulse-dot"></span>
-        <i id="sim-icon" class="fa-solid fa-play"></i>
-        <span id="sim-text">Simülasyonu Başlat</span>
-      </button>
+
 
       <button id="btn-header-wakelock" onclick="toggleWakeLock()" class="hidden btn btn-ghost !py-1 !px-2 !text-[10px]" title="Ekranı Açık Tut">
         <i id="header-wl-icon" class="fa-solid fa-sun text-muted"></i>
@@ -534,9 +530,6 @@
 
         <!-- Yönetici: Bayat Konum Testi ve Sıfırlama -->
         <div id="admin-reset-card" class="hidden bg-surface border border-border rounded-xl p-3 space-y-2">
-          <button onclick="simulateStaleTeam()" class="btn btn-ghost w-full !text-[10px]">
-            <i class="fa-solid fa-clock"></i> Sinyal Kesintisi Test Et
-          </button>
           <button onclick="resetDemo()" class="btn btn-ghost !border-red-800/70 !text-red-300 w-full !text-[10px]">
             <i class="fa-solid fa-rotate-left"></i> Varsayılanlara Dön
           </button>
@@ -605,6 +598,11 @@
         <button id="auth-tab-admin" onclick="switchAuthTab('admin')" class="py-2 rounded-lg text-xs font-bold text-muted hover:text-ink transition">Yönetici Girişi</button>
       </div>
 
+      <div class="bg-surface border border-border rounded-xl p-3 space-y-1.5">
+        <label for="auth-op-id" class="block text-[11px] font-bold text-muted">Operasyon Odası Kodu (Cihazlar Arası Bağlantı)</label>
+        <input id="auth-op-id" type="text" class="form-input font-mono" value="AFAD-OP-01" placeholder="Örn: AFAD-OP-01" maxlength="40" onchange="onOperationCodeChange()" />
+      </div>
+
       <!-- SAHA KULLANICISI -->
       <div id="auth-field-panel" class="space-y-3">
         <div class="grid grid-cols-2 gap-2">
@@ -615,12 +613,20 @@
         <div id="field-create-box" class="bg-surface border border-border rounded-xl p-3.5 space-y-2.5">
           <input id="create-team-name" type="text" class="form-input" placeholder="Ekip Adı (Örn: Marmara-3 Arama)" maxlength="60" />
           <input id="create-leader-name" type="text" class="form-input" placeholder="Ad Soyad" maxlength="60" />
+          <select id="create-member-role" class="form-input">
+            <option value="lider" selected>Rol: Ekip Lideri</option>
+            <option value="personel">Rol: Personel</option>
+          </select>
           <button onclick="loginFieldCreate()" class="btn btn-orange w-full">Ekip Oluştur ve Giriş Yap</button>
         </div>
 
         <div id="field-join-box" class="hidden bg-surface border border-border rounded-xl p-3.5 space-y-2.5">
           <select id="join-team-select" class="form-input"></select>
           <input id="join-member-name" type="text" class="form-input" placeholder="Ad Soyad" maxlength="60" />
+          <select id="join-member-role" class="form-input">
+            <option value="personel" selected>Rol: Personel</option>
+            <option value="lider">Rol: Ekip Lideri</option>
+          </select>
           <button onclick="loginFieldJoin()" class="btn btn-orange w-full">Ekibe Katıl</button>
         </div>
       </div>
@@ -927,12 +933,12 @@
     }
 
     let state = loadState();
+    window.state = state;
     let adminLocalVis = loadAdminLocalVis();
     let session = { type: null, teamId: null, memberId: null, memberRole: null };
+    window.session = session;
     let activeDrawer = null;
     let isOnline = navigator.onLine !== false;
-    let simTimer = null;
-    let simTick = 0;
     let gpsWatchId = null;
     let wakeLockSentinel = null;
 
@@ -1024,6 +1030,8 @@
 
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      window.state = state;
+      if (isOnline && window.afadCloud) { window.afadCloud.syncAllState(state).catch(() => {}); }
       updateHeader();
     }
 
@@ -1296,6 +1304,7 @@
       errEl.classList.add('hidden');
       document.getElementById('admin-pass-input').value = '';
       session = { type: 'admin', teamId: null, memberId: null, memberRole: null };
+      if (window.afadCloud) window.afadCloud.subscribe(getOperationCode());
       document.getElementById('auth-modal').classList.add('hidden');
       await applySessionUI();
       showToast('Yönetici girişi yapıldı.');
@@ -1321,9 +1330,9 @@
       const salt = Array.from(window.crypto?.getRandomValues(new Uint8Array(8)) || [1,2,3,4,5,6,7,8])
         .map(b => b.toString(16).padStart(2, '0')).join('');
       const newHash = await derivePasswordHash(next, salt);
-      try {
-        localStorage.setItem(ADMIN_AUTH_KEY, JSON.stringify({ salt, hash: newHash, failedAttempts: 0, lockedUntil: 0 }));
-      } catch (e) {}
+      const authPayload = { salt, hash: newHash, failedAttempts: 0, lockedUntil: 0 };
+      try { localStorage.setItem(ADMIN_AUTH_KEY, JSON.stringify(authPayload)); } catch (e) {}
+      if (window.afadCloud) { window.afadCloud.upsert('settings', 'config', { salt, hash: newHash, updatedAt: Date.now() }).catch(() => {}); }
 
       document.getElementById('sec-current-pass').value = '';
       document.getElementById('sec-new-pass').value = '';
@@ -1334,23 +1343,30 @@
     async function loginFieldCreate() {
       const teamName = sanitizeText(document.getElementById('create-team-name').value, 60);
       const leaderName = sanitizeText(document.getElementById('create-leader-name').value, 60);
+      const chosenRole = (document.getElementById('create-member-role')?.value === 'personel') ? 'personel' : 'lider';
       if (!teamName || !leaderName) {
         showToast('Ekip adı ve ad soyad girin.');
         return;
       }
       const teamId = 'AFAD-' + Math.floor(103 + Math.random() * 890);
       const memberId = 'P-' + Date.now().toString().slice(-4);
-      state.teams.push({
+      const newTeam = {
         id: teamId,
         name: teamName,
         sectorId: '',
         shareMemberTracks: false,
         pendingAckSectorId: null,
         lastSeen: Date.now(),
-        members: [{ id: memberId, name: leaderName, role: 'lider', route: [] }]
-      });
+        members: [{ id: memberId, name: leaderName, role: chosenRole, route: [] }]
+      };
+      state.teams.push(newTeam);
       saveState();
-      session = { type: 'field', teamId, memberId, memberRole: 'lider' };
+      if (isOnline && window.afadCloud) {
+        window.afadCloud.upsert('teams', teamId, newTeam).catch(() => {});
+      }
+      session = { type: 'field', teamId, memberId, memberRole: chosenRole };
+      window.session = session;
+      if (window.afadCloud) window.afadCloud.subscribe(getOperationCode());
       document.getElementById('auth-modal').classList.add('hidden');
       await applySessionUI();
       showToast(`${teamName} (${teamId}) oluşturuldu.`);
@@ -1359,17 +1375,29 @@
     async function loginFieldJoin() {
       const teamId = document.getElementById('join-team-select').value;
       const memberName = sanitizeText(document.getElementById('join-member-name').value, 60);
+      const chosenRole = (document.getElementById('join-member-role')?.value === 'lider') ? 'lider' : 'personel';
       if (!teamId || !memberName) {
         showToast('Ekip seçin ve ad soyad girin.');
         return;
       }
       const team = state.teams.find(t => t.id === teamId);
-      if (!team) return;
+      if (!team) {
+        showToast('Seçilen ekip bulunamadı.');
+        return;
+      }
       const memberId = 'P-' + Date.now().toString().slice(-4);
-      team.members.push({ id: memberId, name: memberName, role: 'personel', route: [] });
+      const newMember = { id: memberId, name: memberName, role: chosenRole, route: [] };
+      team.members.push(newMember);
       team.lastSeen = Date.now();
       saveState();
-      session = { type: 'field', teamId: team.id, memberId, memberRole: 'personel' };
+      if (isOnline && window.afadCloud && window.afadCloud.upsertMember) {
+        window.afadCloud.upsertMember(team.id, newMember, team.lastSeen).catch(() => {});
+      } else if (isOnline && window.afadCloud) {
+        window.afadCloud.upsert('teams', team.id, team).catch(() => {});
+      }
+      session = { type: 'field', teamId: team.id, memberId, memberRole: chosenRole };
+      window.session = session;
+      if (window.afadCloud) window.afadCloud.subscribe(getOperationCode());
       document.getElementById('auth-modal').classList.add('hidden');
       await applySessionUI();
       showToast(`${team.name} ekibine katıldınız.`);
@@ -1864,6 +1892,7 @@
         ts: Date.now()
       };
       saveState();
+      if (window.afadCloud) { window.afadCloud.upsert('alerts', 'sos_' + Date.now(), { ...state.activeSOS, status: 'active' }).catch(() => {}); }
       playWarningBeep();
       renderActiveSOSBanner();
       showToast('ACİL YARDIM ÇAĞRISI merkeze iletildi!');
@@ -1905,8 +1934,10 @@
     }
 
     function acknowledgeSOS() {
+      const prevSos = state.activeSOS;
       state.activeSOS = null;
       saveState();
+      if (prevSos && prevSos.id && window.afadCloud) { window.afadCloud.upsert('alerts', prevSos.id, { status: 'resolved', resolvedAt: Date.now() }).catch(() => {}); }
       renderActiveSOSBanner();
       showToast('Acil yardım çağrısı onaylandı ve kapatıldı.');
     }
@@ -2033,52 +2064,14 @@
       if (showFeedback) showToast(`${pending.length} çevrim dışı nokta çiftsiz aktarıldı.`);
     }
 
-    function toggleSimulation() {
-      if (simTimer) {
-        stopSimulation();
-        showToast('Simülasyon durduruldu.');
-      } else {
-        simTimer = setInterval(runSimTick, 1800);
-        document.getElementById('sim-dot').classList.remove('hidden');
-        document.getElementById('sim-icon').classList.add('hidden');
-        document.getElementById('sim-text').textContent = 'Durdur';
-        showToast('Simülasyon başlatıldı.');
-      }
-    }
-
-    function stopSimulation() {
-      if (simTimer) { clearInterval(simTimer); simTimer = null; }
-      document.getElementById('sim-dot').classList.add('hidden');
-      document.getElementById('sim-icon').classList.remove('hidden');
-      document.getElementById('sim-text').textContent = 'Simülasyonu Başlat';
-    }
-
-    async function runSimTick() {
-      simTick++;
-      for (let tIdx = 0; tIdx < state.teams.length; tIdx++) {
-        const team = state.teams[tIdx];
-        const sec = state.sectors.find(s => s.id === team.sectorId);
-        const center = sec ? getPolyCenter(sec.coords) : DEFAULT_CENTER;
-        for (let mIdx = 0; mIdx < team.members.length; mIdx++) {
-          const mem = team.members[mIdx];
-          const last = mem.route.length > 0 ? mem.route[mem.route.length - 1] : { lat: center[0], lng: center[1] };
-          const dLat = Math.sin(simTick * 0.5 + tIdx + mIdx) * 0.00045 + (center[0] - last.lat) * 0.08;
-          const dLng = Math.cos(simTick * 0.4 + tIdx + mIdx * 2) * 0.00055 + (center[1] - last.lng) * 0.08;
-          await ingestPoint({
-            id: `sim-${mem.id}-${simTick}`,
-            teamId: team.id,
-            memberId: mem.id,
-            lat: last.lat + dLat,
-            lng: last.lng + dLng,
-            ts: Date.now()
-          });
-        }
-      }
-      if (isOnline) {
-        renderMapLayers();
-        if (activeDrawer === 'teams') renderTeamsList();
-      }
-    }
+    function getOperationCode() { const el = document.getElementById('auth-op-id'); return (el && el.value.trim()) ? el.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') : 'AFAD-OP-01'; }
+    window.getOperationCode = getOperationCode;
+    function onOperationCodeChange() { const op = getOperationCode(); if (window.afadCloud) window.afadCloud.subscribe(op); showToast(`Operasyon odası: ${op}`); }
+    window.populateJoinTeamSelect = populateJoinTeamSelect;
+    window.renderAll = renderAll;
+    window.checkPendingAssignmentModal = checkPendingAssignmentModal;
+    window.renderActiveSOSBanner = renderActiveSOSBanner;
+    function stopSimulation() {}
 
     function toggleRealGPS() {
       if (gpsWatchId !== null) { stopRealGPS(); return; }
@@ -2569,5 +2562,220 @@
       }, 2800);
     }
   </script>
+
+  <!-- Firebase Modular SDK (v10.12.2) - Cihazlar Arası Canlı Senkron -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      deleteDoc,
+      getDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBJlCoA4x7ZkWWxtWI8pYQqFmA9Pd9nAFA",
+      authDomain: "afad-arazi-koordinasyon-9fd21.firebaseapp.com",
+      projectId: "afad-arazi-koordinasyon-9fd21",
+      storageBucket: "afad-arazi-koordinasyon-9fd21.firebasestorage.app",
+      messagingSenderId: "195763730710",
+      appId: "1:195763730710:web:26c1c53ceb976d18147837",
+      measurementId: "G-VKQK89HHHJ"
+    };
+
+    const fbApp = initializeApp(firebaseConfig);
+    const db = getFirestore(fbApp);
+
+    let unsubs = [];
+    let currentOpId = 'AFAD-OP-01';
+
+    function clearCloudSubs() {
+      unsubs.forEach(fn => { try { fn(); } catch (e) {} });
+      unsubs = [];
+    }
+
+    function subscribeOperationCloud(opId) {
+      clearCloudSubs();
+      currentOpId = (opId || 'AFAD-OP-01').trim() || 'AFAD-OP-01';
+      const opDoc = doc(db, 'operations', currentOpId);
+
+      // Teams (ID bazlı üye birleştirme ile veri kaybını önle)
+      unsubs.push(onSnapshot(collection(opDoc, 'teams'), (snap) => {
+        const remoteTeams = [];
+        snap.forEach(d => remoteTeams.push({ id: d.id, ...d.data() }));
+        if (remoteTeams.length > 0) {
+          const localById = new Map((window.state.teams || []).map(t => [t.id, t]));
+          const mergedTeams = remoteTeams.map(rt => {
+            const local = localById.get(rt.id);
+            const memberMap = new Map();
+            if (local && Array.isArray(local.members)) {
+              local.members.forEach(m => memberMap.set(m.id, m));
+            }
+            if (Array.isArray(rt.members)) {
+              rt.members.forEach(m => {
+                const prev = memberMap.get(m.id);
+                if (!prev) {
+                  memberMap.set(m.id, m);
+                } else {
+                  const routeMap = new Map();
+                  (prev.route || []).forEach(r => routeMap.set(r.id, r));
+                  (m.route || []).forEach(r => routeMap.set(r.id, r));
+                  const mergedRoute = Array.from(routeMap.values()).sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0)).slice(-120);
+                  memberMap.set(m.id, { ...prev, ...m, route: mergedRoute });
+                }
+              });
+            }
+            return {
+              id: rt.id,
+              name: rt.name || rt.id,
+              sectorId: rt.sectorId || '',
+              shareMemberTracks: Boolean(rt.shareMemberTracks),
+              pendingAckSectorId: rt.pendingAckSectorId || null,
+              lastSeen: Math.max(Number(rt.lastSeen || 0), Number(local?.lastSeen || 0)) || Date.now(),
+              members: Array.from(memberMap.values())
+            };
+          });
+          // Henüz buluta yazılmamış yerel ekip varsa koru
+          localById.forEach((lt, id) => {
+            if (!mergedTeams.some(mt => mt.id === id)) mergedTeams.push(lt);
+          });
+          window.state.teams = mergedTeams;
+          try { localStorage.setItem('AFAD_ARAZI_KOORD_PRO_V3', JSON.stringify(window.state)); } catch (e) {}
+          window.populateJoinTeamSelect();
+          window.renderAll();
+          window.checkPendingAssignmentModal();
+        }
+      }));
+
+      // Sectors
+      unsubs.push(onSnapshot(collection(opDoc, 'sectors'), (snap) => {
+        const remoteSectors = [];
+        snap.forEach(d => remoteSectors.push({ id: d.id, ...d.data() }));
+        if (remoteSectors.length > 0) {
+          window.state.sectors = remoteSectors.map(s => ({
+            id: s.id,
+            name: s.name || s.id,
+            status: s.status || 'bekliyor',
+            coords: Array.isArray(s.coords) ? s.coords.map(c => Array.isArray(c) ? c : [c.lat, c.lng]) : []
+          }));
+          window.renderAll();
+          window.checkPendingAssignmentModal();
+        }
+      }));
+
+      // Findings
+      unsubs.push(onSnapshot(collection(opDoc, 'findings'), (snap) => {
+        const remoteFindings = [];
+        snap.forEach(d => remoteFindings.push({ id: d.id, ...d.data() }));
+        remoteFindings.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+        window.state.findings = remoteFindings;
+        window.renderAll();
+      }));
+
+      // Alerts / SOS
+      unsubs.push(onSnapshot(collection(opDoc, 'alerts'), (snap) => {
+        let active = null;
+        snap.forEach(d => {
+          const data = d.data();
+          if (data && data.status === 'active' && (!active || Number(data.ts || 0) > Number(active.ts || 0))) {
+            active = { id: d.id, ...data };
+          }
+        });
+        window.state.activeSOS = active;
+        window.renderActiveSOSBanner();
+      }));
+
+      // Settings / Admin Auth
+      unsubs.push(onSnapshot(doc(opDoc, 'settings', 'config'), (snap) => {
+        if (snap.exists()) {
+          const cfg = snap.data();
+          if (cfg.salt && cfg.hash) {
+            try {
+              const cur = JSON.parse(localStorage.getItem('AFAD_ADMIN_AUTH_V1') || '{}');
+              localStorage.setItem('AFAD_ADMIN_AUTH_V1', JSON.stringify({
+                salt: cfg.salt,
+                hash: cfg.hash,
+                failedAttempts: cur.failedAttempts || 0,
+                lockedUntil: cur.lockedUntil || 0
+              }));
+            } catch (e) {}
+          }
+        }
+      }));
+    }
+
+    async function cloudUpsert(subcol, docId, payload) {
+      const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+      const opDoc = doc(db, 'operations', opId);
+      await setDoc(opDoc, { opId, updatedAt: Date.now() }, { merge: true });
+      await setDoc(doc(opDoc, subcol, docId), payload, { merge: true });
+    }
+
+    async function cloudDelete(subcol, docId) {
+      const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+      await deleteDoc(doc(db, 'operations', opId, subcol, docId));
+    }
+
+    async function cloudGetAdminConfig(opId) {
+      const snap = await getDoc(doc(db, 'operations', opId, 'settings', 'config'));
+      return snap.exists() ? snap.data() : null;
+    }
+
+    async function upsertMember(teamId, memberObj, lastSeen) {
+      const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+      const teamRef = doc(db, 'operations', opId, 'teams', teamId);
+      const snap = await getDoc(teamRef);
+      const existing = snap.exists() ? snap.data() : {};
+      const members = Array.isArray(existing.members) ? [...existing.members] : [];
+      const idx = members.findIndex(m => m.id === memberObj.id);
+      if (idx >= 0) members[idx] = { ...members[idx], ...memberObj };
+      else members.push(memberObj);
+      await setDoc(doc(db, 'operations', opId), { opId, updatedAt: Date.now() }, { merge: true });
+      await setDoc(teamRef, {
+        id: teamId,
+        name: existing.name || teamId,
+        sectorId: existing.sectorId || '',
+        shareMemberTracks: Boolean(existing.shareMemberTracks),
+        pendingAckSectorId: existing.pendingAckSectorId || null,
+        lastSeen: Math.max(Number(existing.lastSeen || 0), Number(lastSeen || Date.now())),
+        members
+      }, { merge: true });
+    }
+
+    window.afadCloud = {
+      subscribe: subscribeOperationCloud,
+      clear: clearCloudSubs,
+      upsert: cloudUpsert,
+      upsertMember,
+      remove: cloudDelete,
+      getAdminConfig: cloudGetAdminConfig,
+      syncAllState: async (stateObj) => {
+        const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+        const opDoc = doc(db, 'operations', opId);
+        await setDoc(opDoc, { opId, updatedAt: Date.now() }, { merge: true });
+        for (const t of (stateObj.teams || [])) {
+          await setDoc(doc(opDoc, 'teams', t.id), t, { merge: true });
+        }
+        for (const s of (stateObj.sectors || [])) {
+          await setDoc(doc(opDoc, 'sectors', s.id), {
+            id: s.id,
+            name: s.name,
+            status: s.status,
+            coords: (s.coords || []).map(c => ({ lat: c[0], lng: c[1] }))
+          }, { merge: true });
+        }
+        for (const f of (stateObj.findings || [])) {
+          await setDoc(doc(opDoc, 'findings', f.id), f, { merge: true });
+        }
+      }
+    };
+
+    // Başlangıçta varsayılan operasyon odasını dinle
+    subscribeOperationCloud(window.getOperationCode ? window.getOperationCode() : 'AFAD-OP-01');
+  </script>
 </body>
+
 </html>
