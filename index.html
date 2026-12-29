@@ -206,11 +206,18 @@
 
     /* Mobil (<= 768px) */
     @media (max-width: 768px) {
+      #map {
+        height: calc(100% - 62px - env(safe-area-inset-bottom));
+      }
       .task-rail {
+        display: flex !important;
+        visibility: visible !important;
+        opacity: 1 !important;
         bottom: 0;
         left: 0;
         right: 0;
-        height: calc(58px + env(safe-area-inset-bottom));
+        min-height: 60px;
+        height: calc(60px + env(safe-area-inset-bottom));
         flex-direction: row;
         justify-content: space-around;
         align-items: center;
@@ -219,20 +226,23 @@
         border-bottom: none;
         border-left: none;
         border-right: none;
+        z-index: 1200;
       }
       .drawer-panel {
         left: 8px;
         right: 8px;
-        bottom: calc(66px + env(safe-area-inset-bottom));
-        max-height: calc(100vh - 176px - env(safe-area-inset-bottom));
+        bottom: calc(70px + env(safe-area-inset-bottom));
+        max-height: calc(100dvh - 185px - env(safe-area-inset-bottom));
         width: auto;
+        z-index: 1150;
       }
       .map-controls-br {
-        bottom: calc(78px + env(safe-area-inset-bottom));
+        bottom: calc(76px + env(safe-area-inset-bottom));
         right: 10px;
+        z-index: 1100;
       }
       #nav-card {
-        top: 96px;
+        top: 104px;
         right: 10px;
       }
     }
@@ -819,103 +829,10 @@
     }
 
     function defaultState() {
-      const now = Date.now();
       return {
-        sectors: [
-          {
-            id: 'SEK-1',
-            name: 'Sapanca Kuzey-1 Vadisi',
-            status: 'calisiyor',
-            coords: [
-              [40.708, 30.230],
-              [40.712, 30.252],
-              [40.699, 30.256],
-              [40.696, 30.234]
-            ]
-          },
-          {
-            id: 'SEK-2',
-            name: 'Sapanca Güney-2 Orman Hattı',
-            status: 'calisiyor',
-            coords: [
-              [40.693, 30.236],
-              [40.696, 30.260],
-              [40.683, 30.264],
-              [40.680, 30.239]
-            ]
-          }
-        ],
-        teams: [
-          {
-            id: 'AFAD-101',
-            name: 'Kuzey-1 Arama',
-            sectorId: 'SEK-1',
-            shareMemberTracks: false,
-            pendingAckSectorId: null,
-            lastSeen: now - 15000,
-            members: [
-              {
-                id: 'P-1',
-                name: 'Ahmet Yılmaz',
-                role: 'lider',
-                route: [
-                  { id: 'r1', lat: 40.701, lng: 30.238, ts: now - 60000 },
-                  { id: 'r2', lat: 40.704, lng: 30.244, ts: now - 15000 }
-                ]
-              },
-              {
-                id: 'P-2',
-                name: 'Elif Demir',
-                role: 'personel',
-                route: [
-                  { id: 'r3', lat: 40.700, lng: 30.242, ts: now - 50000 },
-                  { id: 'r4', lat: 40.703, lng: 30.248, ts: now - 12000 }
-                ]
-              }
-            ]
-          },
-          {
-            id: 'AFAD-102',
-            name: 'Bölge-2 Arama',
-            sectorId: 'SEK-2',
-            shareMemberTracks: false,
-            pendingAckSectorId: null,
-            lastSeen: now - 25000,
-            members: [
-              {
-                id: 'P-3',
-                name: 'Burak Şahin',
-                role: 'lider',
-                route: [
-                  { id: 'r5', lat: 40.688, lng: 30.245, ts: now - 45000 },
-                  { id: 'r6', lat: 40.691, lng: 30.251, ts: now - 25000 }
-                ]
-              },
-              {
-                id: 'P-4',
-                name: 'Zeynep Kaya',
-                role: 'personel',
-                route: [
-                  { id: 'r7', lat: 40.686, lng: 30.249, ts: now - 35000 },
-                  { id: 'r8', lat: 40.689, lng: 30.255, ts: now - 20000 }
-                ]
-              }
-            ]
-          }
-        ],
-        findings: [
-          {
-            id: 'BLG-1',
-            type: 'emare',
-            note: 'Patika kenarında kırmızı mont parçası',
-            lat: 40.7035,
-            lng: 30.2455,
-            teamId: 'AFAD-101',
-            teamName: 'Kuzey-1 Arama',
-            reporter: 'Ahmet Yılmaz',
-            ts: now - 90000
-          }
-        ],
+        sectors: [],
+        teams: [],
+        findings: [],
         importedTracks: [],
         activeSOS: null
       };
@@ -967,6 +884,7 @@
       await refreshPendingCounts();
       populateJoinTeamSelect();
       syncNetworkBadge();
+      buildTaskRail();
       updateHeader();
       renderMapLayers();
 
@@ -1019,6 +937,12 @@
         if (raw) {
           const p = JSON.parse(raw);
           if (p && Array.isArray(p.sectors) && Array.isArray(p.teams)) {
+            const hasOnlySeedTeams = p.teams.length > 0 && p.teams.every(t => t.id === 'AFAD-101' || t.id === 'AFAD-102');
+            const hasOnlySeedSectors = p.sectors.length > 0 && p.sectors.every(s => s.id === 'SEK-1' || s.id === 'SEK-2');
+            if (hasOnlySeedTeams && hasOnlySeedSectors) {
+              localStorage.removeItem(STORAGE_KEY);
+              return defaultState();
+            }
             if (!Array.isArray(p.findings)) p.findings = [];
             if (!Array.isArray(p.importedTracks)) p.importedTracks = [];
             return p;
@@ -1369,6 +1293,7 @@
       if (window.afadCloud) window.afadCloud.subscribe(getOperationCode());
       document.getElementById('auth-modal').classList.add('hidden');
       await applySessionUI();
+      try { if (navigator.geolocation) { navigator.geolocation.getCurrentPosition(p => { map.setView([p.coords.latitude, p.coords.longitude], 15); }, () => {}, { enableHighAccuracy: true, timeout: 6000 }); } } catch (e) {}
       showToast(`${teamName} (${teamId}) oluşturuldu.`);
     }
 
@@ -1400,6 +1325,7 @@
       if (window.afadCloud) window.afadCloud.subscribe(getOperationCode());
       document.getElementById('auth-modal').classList.add('hidden');
       await applySessionUI();
+      try { if (navigator.geolocation) { navigator.geolocation.getCurrentPosition(p => { map.setView([p.coords.latitude, p.coords.longitude], 15); }, () => {}, { enableHighAccuracy: true, timeout: 6000 }); } } catch (e) {}
       showToast(`${team.name} ekibine katıldınız.`);
     }
 
@@ -1424,8 +1350,7 @@
 
     async function applySessionUI() {
       const isAdmin = session.type === 'admin';
-      document.getElementById('btn-sim').classList.toggle('hidden', !isAdmin);
-      document.getElementById('btn-header-wakelock').classList.toggle('hidden', isAdmin);
+document.getElementById('btn-header-wakelock').classList.toggle('hidden', isAdmin);
       document.getElementById('admin-master-vis-bar').classList.toggle('hidden', !isAdmin);
       document.getElementById('admin-security-card').classList.toggle('hidden', !isAdmin);
       document.getElementById('admin-import-card').classList.toggle('hidden', !isAdmin);
@@ -1441,6 +1366,7 @@
 
     function buildTaskRail() {
       const rail = document.getElementById('task-rail');
+      if (!rail) return;
       const items = session.type === 'admin'
         ? [
             { id: 'sectors', icon: 'fa-map-location-dot', label: 'Sektörler' },
@@ -2071,7 +1997,6 @@
     window.renderAll = renderAll;
     window.checkPendingAssignmentModal = checkPendingAssignmentModal;
     window.renderActiveSOSBanner = renderActiveSOSBanner;
-    function stopSimulation() {}
 
     function toggleRealGPS() {
       if (gpsWatchId !== null) { stopRealGPS(); return; }
@@ -2648,7 +2573,7 @@
       unsubs.push(onSnapshot(collection(opDoc, 'teams'), (snap) => {
         const remoteTeams = [];
         snap.forEach(d => remoteTeams.push({ id: d.id, ...d.data() }));
-        if (remoteTeams.length > 0) mergeTeamsList(remoteTeams);
+        mergeTeamsList(remoteTeams);
       }, () => notifyCloudIssue('Ekip canlı akışı gecikmeli; yerel tampon aktif.')));
 
       unsubs.push(onSnapshot(collection(opDoc, 'sectors'), (snap) => {
