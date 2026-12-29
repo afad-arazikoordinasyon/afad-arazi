@@ -662,6 +662,25 @@
     </div>
   </div>
 
+  <!-- 11. MASAÜSTÜ YÖNETİCİ DEPOLAMA EŞİĞİ (0.800 GiB) DIŞA AKTARIM MODALI -->
+  <div id="storage-export-modal" class="hidden fixed inset-0 z-[2700] bg-bg/92 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-panel border-2 border-orange rounded-2xl p-5 shadow-2xl space-y-4 text-center">
+      <div class="w-12 h-12 mx-auto rounded-xl bg-orange/20 border border-orange/70 flex items-center justify-center text-orange text-xl">
+        <i class="fa-solid fa-hard-drive"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h3 class="text-base font-extrabold text-ink">Depolama Eşiğine Ulaşıldı</h3>
+        <p class="text-xs text-muted leading-relaxed">Bulut verileri 0.800 GiB sınırına ulaştı. Devam etmek için ekip sektör ve tarama izlerini KML olarak dışarı aktarın. İndirme sonrası yalnızca izler temizlenir; sektörler ve bulgular korunur.</p>
+      </div>
+      <div class="bg-surface border border-border rounded-xl px-3 py-2 text-[11px] font-mono text-cyanTrack">
+        Tahmini Kullanım: <span id="storage-usage-gib">0.800</span> GiB / 1.000 GiB
+      </div>
+      <button id="btn-storage-export" onclick="handleStorageThresholdExport()" class="btn btn-orange w-full !py-2.5 !text-sm">
+        <i class="fa-solid fa-file-export"></i> Verileri Dışarı Aktar
+      </button>
+    </div>
+  </div>
+
   <!-- BİLDİRİM ŞERİDİ -->
   <div id="toast" class="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-[3000] bg-panel border-l-4 border-orange text-ink px-4 py-2 rounded-xl shadow-2xl opacity-0 pointer-events-none transition-all duration-200 text-xs font-semibold flex items-center gap-2.5 max-w-[92vw]">
     <i class="fa-solid fa-circle-info text-orange shrink-0"></i>
@@ -815,6 +834,9 @@
     let toastTimer = null;
     let suppressNextMapClickUntil = 0;
     let lastInputBlurAt = 0;
+    const STORAGE_LIMIT_BYTES = Math.round(0.8 * 1024 * 1024 * 1024);
+    let cloudEstimatedBytes = 0;
+    let isStorageExportRunning = false;
 
     window.onload = async function () {
       initMap();
@@ -864,6 +886,8 @@
         if (assignEl && !assignEl.classList.contains('hidden')) return;
         const sosEl = document.getElementById('sos-alert-banner');
         if (sosEl && !sosEl.classList.contains('hidden')) return;
+        const storageModalEl = document.getElementById('storage-export-modal');
+        if (storageModalEl && !storageModalEl.classList.contains('hidden')) return;
 
         // Bildirim şeridine (Geri Al vb.) tıklanırsa pencereyi kapatma
         const toastEl = document.getElementById('toast');
@@ -931,7 +955,7 @@
         if (session.type === 'field' && activeDrawer === 'mission') renderMissionPanel();
       }, 10000);
 
-      window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+      window.addEventListener('resize', () => { if (map) map.invalidateSize(); checkDesktopStorageThreshold(); });
     };
 
     function syncNetworkBadge() {
@@ -1262,6 +1286,8 @@
       window.session = session;
       document.getElementById('assignment-modal').classList.add('hidden');
       document.getElementById('sos-alert-banner').classList.add('hidden');
+      const smEl = document.getElementById('storage-export-modal');
+      if (smEl) smEl.classList.add('hidden');
       document.getElementById('auth-modal').classList.remove('hidden');
       populateJoinTeamSelect();
       buildTaskRail();
@@ -1301,6 +1327,7 @@
       renderAll();
       renderActiveSOSBanner();
       checkPendingAssignmentModal();
+      checkDesktopStorageThreshold();
       setTimeout(() => { if (map) map.invalidateSize(); }, 150);
     }
 
@@ -2006,6 +2033,112 @@
       const findPms = getVisibleFindings().map(f => `  <Placemark><name>${escapeXml(findingMeta(f.type).label)}: ${escapeXml(f.note)}</name><Point><coordinates>${Number(f.lng)},${Number(f.lat)},0</coordinates></Point></Placemark>`).join('\n');
       downloadFile(`AFAD_Arazi_${todayDateStr()}.kml`, `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n${secPms}\n${findPms}\n</Document></kml>`, 'application/vnd.google-earth.kml+xml');
     }
+    function isDesktopAdmin() {
+      if (session.type !== 'admin') return false;
+      const ua = navigator.userAgent || '';
+      const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+      if (isMobileUA) return false;
+      return window.innerWidth >= 1024;
+    }
+    function checkDesktopStorageThreshold() {
+      const modal = document.getElementById('storage-export-modal');
+      if (!modal) return;
+      if (isDesktopAdmin() && cloudEstimatedBytes >= STORAGE_LIMIT_BYTES) {
+        const gibEl = document.getElementById('storage-usage-gib');
+        if (gibEl) gibEl.textContent = (cloudEstimatedBytes / (1024 * 1024 * 1024)).toFixed(3);
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+    window.onCloudStorageUpdate = function (bytes) {
+      cloudEstimatedBytes = Math.max(0, Number(bytes || 0));
+      checkDesktopStorageThreshold();
+    };
+    function buildTeamsTracksKML() {
+      const teamBuckets = new Map();
+      (state.teams || []).forEach(t => {
+        const key = t.id || t.name;
+        const sec = state.sectors.find(s => s.id === t.sectorId) || null;
+        const routes = [];
+        (t.members || []).forEach(m => {
+          if (Array.isArray(m.route) && m.route.length > 0) routes.push(m.route);
+        });
+        teamBuckets.set(key, { name: t.name || t.id, sector: sec, routes });
+      });
+      (state.archivedTracks || []).forEach(arc => {
+        const key = arc.teamId || arc.teamName || 'Ekip';
+        if (!teamBuckets.has(key)) {
+          teamBuckets.set(key, { name: arc.teamName || key, sector: null, routes: [] });
+        }
+        if (Array.isArray(arc.route) && arc.route.length > 0) {
+          teamBuckets.get(key).routes.push(arc.route);
+        }
+      });
+      const folders = [];
+      teamBuckets.forEach(bucket => {
+        const parts = [];
+        if (bucket.sector && Array.isArray(bucket.sector.coords) && bucket.sector.coords.length >= 3) {
+          const ring = [...bucket.sector.coords, bucket.sector.coords[0]].map(p => `${Number(p[1])},${Number(p[0])},0`).join(' ');
+          parts.push(`    <Placemark><name>Sektör: ${escapeXml(bucket.sector.name)}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+        }
+        bucket.routes.forEach((route, idx) => {
+          if (route.length === 1) {
+            const p = route[0];
+            parts.push(`    <Placemark><name>${escapeXml(bucket.name)} - Tarama Noktası ${idx + 1}</name><Point><coordinates>${Number(p.lng)},${Number(p.lat)},0</coordinates></Point></Placemark>`);
+          } else if (route.length > 1) {
+            const coords = route.map(p => `${Number(p.lng)},${Number(p.lat)},0`).join(' ');
+            parts.push(`    <Placemark><name>${escapeXml(bucket.name)} - Tarama İzi ${idx + 1}</name><LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString></Placemark>`);
+          }
+        });
+        if (parts.length > 0) {
+          folders.push(`  <Folder>\n    <name>${escapeXml(bucket.name)}</name>\n${parts.join('\n')}\n  </Folder>`);
+        }
+      });
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n  <name>AFAD Ekip Sektör ve Tarama İzleri</name>\n${folders.join('\n')}\n</Document></kml>`;
+    }
+    async function handleStorageThresholdExport() {
+      if (!isDesktopAdmin() || isStorageExportRunning) return;
+      isStorageExportRunning = true;
+      const btn = document.getElementById('btn-storage-export');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Dışa Aktarılıyor...'; }
+      try {
+        const kmlContent = buildTeamsTracksKML();
+        downloadFile(`AFAD_Ekip_Tarama_Izleri_${todayDateStr()}.kml`, kmlContent, 'application/vnd.google-earth.kml+xml');
+
+        let freedBytes = 0;
+        (state.teams || []).forEach(t => {
+          (t.members || []).forEach(m => {
+            if (Array.isArray(m.route) && m.route.length > 0) {
+              freedBytes += new Blob([JSON.stringify(m.route)]).size;
+              m.route = [];
+            }
+          });
+        });
+        if (Array.isArray(state.archivedTracks) && state.archivedTracks.length > 0) {
+          freedBytes += new Blob([JSON.stringify(state.archivedTracks)]).size;
+          state.archivedTracks = [];
+        }
+        state.importedTracks = [];
+        const allQueued = await idbGetAll();
+        if (allQueued.length > 0) await idbDeleteIds(allQueued.map(x => x.pointId));
+
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        window.state = state;
+
+        if (isOnline && window.afadCloud && window.afadCloud.clearTracksOnly) {
+          await window.afadCloud.clearTracksOnly(state.teams, freedBytes).catch(() => {});
+        }
+        cloudEstimatedBytes = Math.max(0, cloudEstimatedBytes - freedBytes);
+        await refreshPendingCounts();
+        renderAll();
+        checkDesktopStorageThreshold();
+        showToast('KML indirildi. Yalnızca izler temizlendi; sektörler ve bulgular korundu.');
+      } finally {
+        isStorageExportRunning = false;
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-file-export"></i> Verileri Dışarı Aktar'; }
+      }
+    }
     async function resetRoomData() {
       stopRealGPS(); localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(ADMIN_VIS_KEY);
       const all = await idbGetAll(); if (all.length > 0) await idbDeleteIds(all.map(x => x.pointId));
@@ -2049,7 +2182,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, collection, doc, setDoc, deleteDoc, getDoc, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFirestore, collection, doc, setDoc, deleteDoc, getDoc, getDocs, onSnapshot, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyBJlCoA4x7ZkWWxtWI8pYQqFmA9Pd9nAFA",
@@ -2154,13 +2287,33 @@
           }
         }
       }, () => {}));
+
+      unsubs.push(onSnapshot(doc(db, 'system', 'storage_meta'), (snap) => {
+        const bytes = snap.exists() ? Number(snap.data().estimatedBytes || 0) : 0;
+        if (window.onCloudStorageUpdate) window.onCloudStorageUpdate(bytes);
+      }, () => {}));
     }
 
+    function estimatePayloadBytes(obj) {
+      try { return new Blob([JSON.stringify(obj || {})]).size; } catch (e) { return 0; }
+    }
+    async function trackStorageDelta(deltaBytes, trackDeltaBytes = 0) {
+      if (!deltaBytes && !trackDeltaBytes) return;
+      try {
+        await setDoc(doc(db, 'system', 'storage_meta'), {
+          estimatedBytes: increment(Math.round(deltaBytes)),
+          trackBytes: increment(Math.round(trackDeltaBytes)),
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {}
+    }
     async function cloudUpsert(subcol, docId, payload) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
       const opDoc = doc(db, 'operations', opId);
       await setDoc(opDoc, { opId, updatedAt: Date.now() }, { merge: true });
       await setDoc(doc(opDoc, subcol, docId), payload, { merge: true });
+      const b = estimatePayloadBytes(payload);
+      trackStorageDelta(b, subcol === 'archivedTracks' ? b : 0);
     }
     async function cloudDelete(subcol, docId) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
@@ -2182,6 +2335,8 @@
       } else members.push(memberObj);
       await setDoc(doc(db, 'operations', opId), { opId, updatedAt: Date.now() }, { merge: true });
       await setDoc(teamRef, { id: teamId, name: existing.name || teamId, sectorId: existing.sectorId || '', shareMemberTracks: Boolean(existing.shareMemberTracks), pendingAckSectorId: existing.pendingAckSectorId || null, lastSeen: Math.max(Number(existing.lastSeen || 0), Number(lastSeen || Date.now())), members }, { merge: true });
+      const mb = estimatePayloadBytes(memberObj.route ? memberObj.route.slice(-1) : memberObj);
+      trackStorageDelta(mb, mb);
     }
     async function syncAllState(stateObj) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
@@ -2202,7 +2357,27 @@
       }
     }
 
-    window.afadCloud = { subscribe: subscribeOperationCloud, clear: clearCloudSubs, upsert: cloudUpsert, upsertMember, remove: cloudDelete, syncAllState, clearOperationRoom };
+    async function clearTracksOnly(teamsList, freedBytes) {
+      const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
+      const opDoc = doc(db, 'operations', opId);
+      for (const t of (teamsList || [])) {
+        const cleanMembers = (t.members || []).map(m => ({ ...m, route: [] }));
+        await setDoc(doc(opDoc, 'teams', t.id), { members: cleanMembers }, { merge: true });
+      }
+      const arcSnap = await getDocs(collection(opDoc, 'archivedTracks'));
+      for (const d of arcSnap.docs) await deleteDoc(d.ref);
+      try {
+        const metaRef = doc(db, 'system', 'storage_meta');
+        const metaSnap = await getDoc(metaRef);
+        const curEst = metaSnap.exists() ? Number(metaSnap.data().estimatedBytes || 0) : 0;
+        const curTrk = metaSnap.exists() ? Number(metaSnap.data().trackBytes || 0) : 0;
+        const reduction = Math.max(Number(freedBytes || 0), curTrk);
+        const nextEst = Math.max(0, curEst - reduction);
+        await setDoc(metaRef, { estimatedBytes: nextEst, trackBytes: 0, lastTrackCleanupAt: Date.now(), updatedAt: Date.now() }, { merge: true });
+      } catch (e) {}
+    }
+
+    window.afadCloud = { subscribe: subscribeOperationCloud, clear: clearCloudSubs, upsert: cloudUpsert, upsertMember, remove: cloudDelete, syncAllState, clearOperationRoom, clearTracksOnly };
     subscribeOperationCloud(window.getOperationCode ? window.getOperationCode() : 'AFAD-OP-01');
 
     if ('serviceWorker' in navigator) {
