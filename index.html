@@ -630,7 +630,7 @@
   </div>
 
   <!-- 9. YÖNETİCİ EKİP DETAY POP-UP MODALI -->
-  <div id="team-detail-modal" class="hidden fixed inset-0 z-[2400] bg-bg/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeTeamDetailModal()">
+  <div id="team-detail-modal" class="hidden fixed inset-0 z-[2400] bg-bg/85 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="w-full max-w-md max-h-[80dvh] flex flex-col bg-panel border border-border rounded-2xl shadow-2xl overflow-hidden">
       <div class="flex items-center justify-between px-4 py-3 bg-surface border-b border-border shrink-0">
         <div class="min-w-0">
@@ -813,6 +813,8 @@
     let map, satLayer, osmLayer;
     let sectorLayerGroup, trackLayerGroup, teamMarkerLayerGroup, findingLayerGroup, navLayerGroup, drawLayerGroup, importLayerGroup;
     let toastTimer = null;
+    let suppressNextMapClickUntil = 0;
+    let lastInputBlurAt = 0;
 
     window.onload = async function () {
       initMap();
@@ -843,6 +845,82 @@
           requestLogout();
         }
       });
+
+      document.addEventListener('focusout', (e) => {
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+          lastInputBlurAt = Date.now();
+        }
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        const target = e.target;
+        if (!target) return;
+
+        // Korumalı pencereler açıksa dışa tıklama ile kapatma yapma
+        const authEl = document.getElementById('auth-modal');
+        if (authEl && !authEl.classList.contains('hidden')) return;
+        const assignEl = document.getElementById('assignment-modal');
+        if (assignEl && !assignEl.classList.contains('hidden')) return;
+        const sosEl = document.getElementById('sos-alert-banner');
+        if (sosEl && !sosEl.classList.contains('hidden')) return;
+
+        // Bildirim şeridine (Geri Al vb.) tıklanırsa pencereyi kapatma
+        const toastEl = document.getElementById('toast');
+        if (toastEl && toastEl.contains(target)) return;
+
+        // Klavye / form alanı açıksa 1. tıkta sadece klavyeyi kapat, pencereyi kapatma
+        const activeEl = document.activeElement;
+        const isEditing = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable);
+        if (isEditing && !activeEl.contains(target)) {
+          activeEl.blur();
+          lastInputBlurAt = Date.now();
+          suppressNextMapClickUntil = Date.now() + 450;
+          return;
+        }
+        if (Date.now() - lastInputBlurAt < 350) {
+          suppressNextMapClickUntil = Date.now() + 450;
+          return;
+        }
+
+        // En üstteki açık pencereden başlayarak sırayla kapat
+        const logoutModal = document.getElementById('logout-confirm-modal');
+        if (logoutModal && !logoutModal.classList.contains('hidden')) {
+          const card = logoutModal.firstElementChild;
+          if (!card || !card.contains(target)) {
+            suppressNextMapClickUntil = Date.now() + 450;
+            cancelLogoutConfirm();
+          }
+          return;
+        }
+
+        const teamModal = document.getElementById('team-detail-modal');
+        if (teamModal && !teamModal.classList.contains('hidden')) {
+          const card = teamModal.firstElementChild;
+          if (!card || !card.contains(target)) {
+            suppressNextMapClickUntil = Date.now() + 450;
+            closeTeamDetailModal();
+          }
+          return;
+        }
+
+        const drawerEl = document.getElementById('drawer');
+        if (drawerEl && activeDrawer && !drawerEl.classList.contains('drawer-closed')) {
+          const railEl = document.getElementById('task-rail');
+          const headerEl = document.querySelector('header');
+          const drawBannerEl = document.getElementById('draw-banner');
+          if (
+            drawerEl.contains(target) ||
+            (railEl && railEl.contains(target)) ||
+            (headerEl && headerEl.contains(target)) ||
+            (drawBannerEl && drawBannerEl.contains(target))
+          ) {
+            return;
+          }
+          suppressNextMapClickUntil = Date.now() + 450;
+          closeDrawer();
+        }
+      }, true);
 
       setInterval(() => {
         const activeEl = document.activeElement;
@@ -924,6 +1002,7 @@
       drawLayerGroup = L.layerGroup().addTo(map);
 
       map.on('click', (e) => {
+        if (Date.now() < suppressNextMapClickUntil) return;
         const pt = [e.latlng.lat, e.latlng.lng];
         if (isDrawing && session.type === 'admin') { addDrawPoint(pt); return; }
         if (isPickingFinding && session.type) {
