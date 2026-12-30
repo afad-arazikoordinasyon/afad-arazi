@@ -2199,6 +2199,7 @@
     let unsubs = [];
     let currentOpId = 'AFAD-OP-01';
     let lastCloudErrorAt = 0;
+    let lastSeenTrackCleanupAt = 0;
 
     function notifyCloudIssue(msg) {
       const now = Date.now();
@@ -2289,9 +2290,67 @@
       }, () => {}));
 
       unsubs.push(onSnapshot(doc(db, 'system', 'storage_meta'), (snap) => {
-        const bytes = snap.exists() ? Number(snap.data().estimatedBytes || 0) : 0;
+        const data = snap.exists() ? (snap.data() || {}) : {};
+        const bytes = Number(data.estimatedBytes || 0);
+        const cleanupAt = Number(data.lastTrackCleanupAt || 0);
+        if (!snap.exists() || !data.initialized) {
+          ensureStorageMetaInitialized(currentOpId).catch(() => {});
+        }
+        if (cleanupAt && cleanupAt > lastSeenTrackCleanupAt) {
+          lastSeenTrackCleanupAt = cleanupAt;
+          if (window.state && Array.isArray(window.state.teams)) {
+            window.state.teams.forEach(t => {
+              if (Array.isArray(t.members)) {
+                t.members.forEach(m => {
+                  if (Array.isArray(m.route)) m.route = m.route.filter(r => Number(r.ts || 0) > cleanupAt);
+                });
+              }
+            });
+          }
+          if (window.state) {
+            if (Array.isArray(window.state.archivedTracks)) {
+              window.state.archivedTracks = window.state.archivedTracks.filter(a => Number(a.archivedAt || 0) > cleanupAt);
+            }
+            try { localStorage.setItem('AFAD_ARAZI_KOORD_LIVE_V1', JSON.stringify(window.state)); } catch (e) {}
+          }
+          if (window.renderAll) window.renderAll();
+        }
         if (window.onCloudStorageUpdate) window.onCloudStorageUpdate(bytes);
       }, () => {}));
+    }
+
+    async function ensureStorageMetaInitialized(opId) {
+      try {
+        const metaRef = doc(db, 'system', 'storage_meta');
+        const metaSnap = await getDoc(metaRef);
+        if (metaSnap.exists() && metaSnap.data().initialized) return;
+        const opDoc = doc(db, 'operations', opId || currentOpId);
+        let totalBytes = 0;
+        let totalTrackBytes = 0;
+        for (const sub of ['teams', 'sectors', 'findings', 'alerts', 'archivedTracks']) {
+          const snap = await getDocs(collection(opDoc, sub));
+          snap.forEach(d => {
+            const data = d.data() || {};
+            const sz = estimatePayloadBytes(data);
+            totalBytes += sz;
+            if (sub === 'archivedTracks') {
+              totalTrackBytes += sz;
+            } else if (sub === 'teams' && Array.isArray(data.members)) {
+              data.members.forEach(m => {
+                if (Array.isArray(m.route) && m.route.length > 0) {
+                  totalTrackBytes += estimatePayloadBytes(m.route);
+                }
+              });
+            }
+          });
+        }
+        await setDoc(metaRef, {
+          estimatedBytes: Math.round(totalBytes),
+          trackBytes: Math.round(totalTrackBytes),
+          initialized: true,
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {}
     }
 
     function estimatePayloadBytes(obj) {
@@ -2317,7 +2376,39 @@
     }
     async function cloudDelete(subcol, docId) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
-      await deleteDoc(doc(db, 'operations', opId, subcol, docId));
+      const targetRef = doc(db, 'operations', opId, subcol, docId);
+      let freedBytes = 0;
+      let freedTrackBytes = 0;
+      try {
+        const snap = await getDoc(targetRef);
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          freedBytes = estimatePayloadBytes(data);
+          if (subcol === 'archivedTracks') {
+            freedTrackBytes = freedBytes;
+          } else if (subcol === 'teams' && Array.isArray(data.members)) {
+            data.members.forEach(m => {
+              if (Array.isArray(m.route) && m.route.length > 0) {
+                freedTrackBytes += estimatePayloadBytes(m.route);
+              }
+            });
+          }
+        }
+      } catch (e) {}
+      await deleteDoc(targetRef);
+      if (freedBytes > 0 || freedTrackBytes > 0) {
+        try {
+          const metaRef = doc(db, 'system', 'storage_meta');
+          const metaSnap = await getDoc(metaRef);
+          const curEst = metaSnap.exists() ? Number(metaSnap.data().estimatedBytes || 0) : 0;
+          const curTrk = metaSnap.exists() ? Number(metaSnap.data().trackBytes || 0) : 0;
+          await setDoc(metaRef, {
+            estimatedBytes: Math.max(0, curEst - freedBytes),
+            trackBytes: Math.max(0, curTrk - freedTrackBytes),
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (e) {}
+      }
     }
     async function upsertMember(teamId, memberObj, lastSeen) {
       const opId = (window.getOperationCode && window.getOperationCode()) || currentOpId;
@@ -2355,6 +2446,14 @@
         const snap = await getDocs(collection(opDoc, sub));
         for (const d of snap.docs) await deleteDoc(d.ref);
       }
+      try {
+        await setDoc(doc(db, 'system', 'storage_meta'), {
+          estimatedBytes: 0,
+          trackBytes: 0,
+          initialized: true,
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {}
     }
 
     async function clearTracksOnly(teamsList, freedBytes) {
@@ -2367,13 +2466,15 @@
       const arcSnap = await getDocs(collection(opDoc, 'archivedTracks'));
       for (const d of arcSnap.docs) await deleteDoc(d.ref);
       try {
+        const cleanupTs = Date.now();
+        lastSeenTrackCleanupAt = cleanupTs;
         const metaRef = doc(db, 'system', 'storage_meta');
         const metaSnap = await getDoc(metaRef);
         const curEst = metaSnap.exists() ? Number(metaSnap.data().estimatedBytes || 0) : 0;
         const curTrk = metaSnap.exists() ? Number(metaSnap.data().trackBytes || 0) : 0;
         const reduction = Math.max(Number(freedBytes || 0), curTrk);
         const nextEst = Math.max(0, curEst - reduction);
-        await setDoc(metaRef, { estimatedBytes: nextEst, trackBytes: 0, lastTrackCleanupAt: Date.now(), updatedAt: Date.now() }, { merge: true });
+        await setDoc(metaRef, { estimatedBytes: nextEst, trackBytes: 0, lastTrackCleanupAt: cleanupTs, initialized: true, updatedAt: cleanupTs }, { merge: true });
       } catch (e) {}
     }
 
